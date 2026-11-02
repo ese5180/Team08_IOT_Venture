@@ -1,0 +1,52 @@
+/*
+ * This layout replaces the factory UF2/SoftDevice partition map.
+ * It is intended for an initial MCUboot installation using SWD.
+ */
+
+/ {
+    chosen {
+        zephyr,code-partition = &slot0_partition;
+    };
+};
+
+&flash0 {
+    /delete-node/ partitions;
+
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+
+        boot_partition: partition@0 {
+            label = "mcuboot";
+            reg = <0x00000000 0x00020000>;
+        };
+
+        slot0_partition: partition@20000 {
+            label = "image-0";
+            reg = <0x00020000 0x000e0000>;
+        };
+    };
+};
+
+&p25q16h {
+    status = "okay";
+
+    /* Conservative clock for initial bring-up. */
+    sck-frequency = <8000000>;
+
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+
+        /*
+         * Offset swap needs one extra erase sector in slot 1.
+         * Primary: 896 KiB. Secondary: 900 KiB.
+         */
+        slot1_partition: partition@0 {
+            label = "image-1";
+            reg = <0x00000000 0x000e1000>;
+        };
+    };
+};
