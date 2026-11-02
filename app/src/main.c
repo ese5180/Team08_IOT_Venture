@@ -1,0 +1,480 @@
+/*
+ * Smart Calf Recovery Wrap - Wireless Demo (ESE5180 IoT Venture, Team T08-Baremetal)
+ *
+ * BLE peripheral exposing a custom "Calf Wrap" GATT service:
+ *   - Session Data  (notify) : live pressure / pulse / state, 1 Hz
+ *   - Config        (read, write w/ encryption) : target pressure, hold time, cycles
+ *   - Command       (write w/ encryption)       : 0x01 = start session, 0x00 = stop
+ *
+ * Sensor values are SIMULATED for now so the wireless path can be demoed before
+ * the MPRLS / MAX30101 drivers are written (TDD section). Swap sim_* for real
+ * driver calls later; the BLE packet format stays the same.
+ *
+ * Requirement hooks:
+ *   SERS-01  config writes are length- and range-checked; bad values rejected
+ *   SERS-02  config/command writes require an encrypted (paired) link
+ *   SERS-03  session + safety limits run locally; a BLE disconnect never stops them
+ *   SRS-02   hard pressure/time limits enforced in firmware (below the ~1 psi relief valve)
+ */
+
+#include <stdio.h>
+#include <string.h>
+#include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/settings/settings.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/sys/byteorder.h>
+#include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/conn.h>
+#include <zephyr/bluetooth/gatt.h>
+#include <zephyr/bluetooth/uuid.h>
+#include <app_version.h>
+
+#if defined(CONFIG_MCUBOOT_IMG_MANAGER)
+#include <zephyr/dfu/mcuboot.h>
+#endif
+
+LOG_MODULE_REGISTER(calf_wrap, LOG_LEVEL_INF);
+
+/* Advertised name includes the firmware version, e.g. "CalfWrap-v1.0.0" */
+static char adv_name[CONFIG_BT_DEVICE_NAME_MAX + 1];
+
+/* ------------------------------------------------------------------ */
+/* Safety limits (SRS-02). 1 psi ~= 51.7 mmHg, so the firmware ceiling */
+/* sits below the mechanical relief valve's ~1 psi crack pressure.     */
+/* ------------------------------------------------------------------ */
+#define TARGET_MMHG_MIN   10
+#define TARGET_MMHG_MAX   45
+#define HOLD_S_MIN        5
+#define HOLD_S_MAX        60
+#define CYCLES_MIN        1
+#define CYCLES_MAX        20
+#define SESSION_MAX_S     (20 * 60) /* absolute session timeout */
+
+#define TICK_MS           1000
+#define INFLATE_RATE      10 /* mmHg per tick (simulated) */
+#define DEFLATE_RATE      15
+
+/* ------------------------------------------------------------------ */
+/* UUIDs: 7f1a000X-8c3e-4b5a-9e21-0c5a1f0b2e01                         */
+/* ------------------------------------------------------------------ */
+#define CW_UUID(x) BT_UUID_128_ENCODE(0x7f1a0000 + (x), 0x8c3e, 0x4b5a, 0x9e21, 0x0c5a1f0b2e01)
+
+#define CW_SVC_UUID_VAL     CW_UUID(1)
+#define CW_DATA_UUID_VAL    CW_UUID(2)
+#define CW_CONFIG_UUID_VAL  CW_UUID(3)
+#define CW_CMD_UUID_VAL     CW_UUID(4)
+
+static struct bt_uuid_128 cw_svc_uuid    = BT_UUID_INIT_128(CW_SVC_UUID_VAL);
+static struct bt_uuid_128 cw_data_uuid   = BT_UUID_INIT_128(CW_DATA_UUID_VAL);
+static struct bt_uuid_128 cw_config_uuid = BT_UUID_INIT_128(CW_CONFIG_UUID_VAL);
+static struct bt_uuid_128 cw_cmd_uuid    = BT_UUID_INIT_128(CW_CMD_UUID_VAL);
+
+/* ------------------------------------------------------------------ */
+/* Wire formats (little-endian, packed)                                */
+/* ------------------------------------------------------------------ */
+enum cw_state {
+	CW_IDLE = 0,
+	CW_INFLATE = 1,
+	CW_HOLD = 2,
+	CW_DEFLATE = 3,
+	CW_FAULT = 4,
+};
+
+struct cw_config {
+	uint8_t target_mmhg;
+	uint8_t hold_s;
+	uint8_t cycles;
+} __packed;
+
+struct cw_data_pkt {
+	uint32_t uptime_ms;
+	uint16_t pressure_cmmhg; /* centi-mmHg, e.g. 3550 = 35.50 mmHg */
+	uint8_t  pulse_bpm;
+	uint8_t  state;          /* enum cw_state */
+	uint8_t  cycle;          /* current cycle, 1-based (0 when idle) */
+	uint8_t  flags;          /* bit0: session timeout hit, bit1: limit clamp */
+} __packed;
+
+/* ------------------------------------------------------------------ */
+/* Device state                                                        */
+/* ------------------------------------------------------------------ */
+K_MUTEX_DEFINE(state_lock);
+
+static struct cw_config cfg = {
+	.target_mmhg = 30,
+	.hold_s = 10,
+	.cycles = 3,
+};
+
+static struct {
+	enum cw_state state;
+	uint8_t cycle;
+	uint16_t pressure_mmhg;
+	uint16_t hold_elapsed_s;
+	uint32_t session_elapsed_s;
+	uint8_t flags;
+} sess;
+
+static bool notify_enabled;
+static struct bt_conn *current_conn;
+
+#if DT_NODE_EXISTS(DT_ALIAS(led0))
+static const struct gpio_dt_spec status_led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
+#define HAVE_LED 1
+#else
+#define HAVE_LED 0
+#endif
+
+/* ------------------------------------------------------------------ */
+/* Simulated sensors (replace with MPRLS + MAX30101 drivers later)     */
+/* ------------------------------------------------------------------ */
+static uint8_t sim_pulse_bpm(void)
+{
+	/* 62-67 bpm wobble so the phone shows a changing value */
+	return 62 + (k_uptime_get_32() / 1000) % 6;
+}
+
+/* ------------------------------------------------------------------ */
+/* Session state machine - runs locally regardless of BLE (SERS-03)    */
+/* ------------------------------------------------------------------ */
+static void session_start(void)
+{
+	sess.state = CW_INFLATE;
+	sess.cycle = 1;
+	sess.pressure_mmhg = 0;
+	sess.hold_elapsed_s = 0;
+	sess.session_elapsed_s = 0;
+	sess.flags = 0;
+	LOG_INF("Session start: target=%u mmHg hold=%u s cycles=%u",
+		cfg.target_mmhg, cfg.hold_s, cfg.cycles);
+}
+
+static void session_stop(void)
+{
+	/* "Stop" always means vent: go to DEFLATE, never just freeze pressure */
+	if (sess.state != CW_IDLE) {
+		sess.state = CW_DEFLATE;
+		sess.cycle = cfg.cycles; /* finish after this deflate */
+		LOG_INF("Session stop requested -> venting");
+	}
+}
+
+static void session_tick(void)
+{
+	if (sess.state == CW_IDLE) {
+		return;
+	}
+
+	sess.session_elapsed_s += TICK_MS / 1000;
+	if (sess.session_elapsed_s >= SESSION_MAX_S && sess.state != CW_DEFLATE) {
+		sess.flags |= BIT(0);
+		LOG_WRN("Session timeout -> venting");
+		session_stop();
+	}
+
+	switch (sess.state) {
+	case CW_INFLATE:
+		sess.pressure_mmhg += INFLATE_RATE;
+		if (sess.pressure_mmhg >= cfg.target_mmhg) {
+			sess.pressure_mmhg = cfg.target_mmhg;
+			sess.hold_elapsed_s = 0;
+			sess.state = CW_HOLD;
+		}
+		break;
+	case CW_HOLD:
+		if (++sess.hold_elapsed_s >= cfg.hold_s) {
+			sess.state = CW_DEFLATE;
+		}
+		break;
+	case CW_DEFLATE:
+		sess.pressure_mmhg = (sess.pressure_mmhg > DEFLATE_RATE) ?
+				     sess.pressure_mmhg - DEFLATE_RATE : 0;
+		if (sess.pressure_mmhg == 0) {
+			if (sess.cycle >= cfg.cycles) {
+				sess.state = CW_IDLE;
+				sess.cycle = 0;
+				LOG_INF("Session complete");
+			} else {
+				sess.cycle++;
+				sess.state = CW_INFLATE;
+			}
+		}
+		break;
+	default:
+		break;
+	}
+
+	/* Belt-and-braces hard ceiling (SRS-02) */
+	if (sess.pressure_mmhg > TARGET_MMHG_MAX) {
+		sess.pressure_mmhg = TARGET_MMHG_MAX;
+		sess.flags |= BIT(1);
+		session_stop();
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* GATT callbacks                                                      */
+/* ------------------------------------------------------------------ */
+static void data_ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
+{
+	notify_enabled = (value == BT_GATT_CCC_NOTIFY);
+	LOG_INF("Session data notifications %s", notify_enabled ? "ON" : "OFF");
+}
+
+static ssize_t config_read(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			   void *buf, uint16_t len, uint16_t offset)
+{
+	struct cw_config copy;
+
+	k_mutex_lock(&state_lock, K_FOREVER);
+	copy = cfg;
+	k_mutex_unlock(&state_lock);
+
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, &copy, sizeof(copy));
+}
+
+/* SERS-01: reject wrong length or out-of-range values */
+static ssize_t config_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			    const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	struct cw_config req;
+
+	if (offset != 0) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
+	}
+	if (len != sizeof(req)) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+	}
+	memcpy(&req, buf, sizeof(req));
+
+	if (req.target_mmhg < TARGET_MMHG_MIN || req.target_mmhg > TARGET_MMHG_MAX ||
+	    req.hold_s < HOLD_S_MIN || req.hold_s > HOLD_S_MAX ||
+	    req.cycles < CYCLES_MIN || req.cycles > CYCLES_MAX) {
+		LOG_WRN("Rejected config: %u mmHg / %u s / %u cycles",
+			req.target_mmhg, req.hold_s, req.cycles);
+		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+	}
+
+	k_mutex_lock(&state_lock, K_FOREVER);
+	if (sess.state != CW_IDLE) {
+		k_mutex_unlock(&state_lock);
+		LOG_WRN("Rejected config: session running");
+		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+	}
+	cfg = req;
+	k_mutex_unlock(&state_lock);
+
+	LOG_INF("Config set: %u mmHg / %u s / %u cycles",
+		req.target_mmhg, req.hold_s, req.cycles);
+	return len;
+}
+
+static ssize_t cmd_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			 const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	if (offset != 0 || len != 1) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+	}
+
+	uint8_t cmd = *(const uint8_t *)buf;
+
+	k_mutex_lock(&state_lock, K_FOREVER);
+	switch (cmd) {
+	case 0x01:
+		if (sess.state == CW_IDLE) {
+			session_start();
+		}
+		break;
+	case 0x00:
+		session_stop();
+		break;
+	default:
+		k_mutex_unlock(&state_lock);
+		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+	}
+	k_mutex_unlock(&state_lock);
+
+	return len;
+}
+
+/* attrs[0] svc, [1] data decl, [2] data value, [3] CCC, ... */
+BT_GATT_SERVICE_DEFINE(cw_svc,
+	BT_GATT_PRIMARY_SERVICE(&cw_svc_uuid),
+
+	BT_GATT_CHARACTERISTIC(&cw_data_uuid.uuid, BT_GATT_CHRC_NOTIFY,
+			       BT_GATT_PERM_NONE, NULL, NULL, NULL),
+	BT_GATT_CCC(data_ccc_changed, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+
+	/* SERS-02: writes require an encrypted link (triggers pairing) */
+	BT_GATT_CHARACTERISTIC(&cw_config_uuid.uuid,
+			       BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE,
+			       BT_GATT_PERM_READ | BT_GATT_PERM_WRITE_ENCRYPT,
+			       config_read, config_write, NULL),
+
+	BT_GATT_CHARACTERISTIC(&cw_cmd_uuid.uuid, BT_GATT_CHRC_WRITE,
+			       BT_GATT_PERM_WRITE_ENCRYPT,
+			       NULL, cmd_write, NULL),
+);
+
+#define DATA_ATTR (&cw_svc.attrs[2])
+
+/* ------------------------------------------------------------------ */
+/* Periodic tick: advance session + notify phone                       */
+/* ------------------------------------------------------------------ */
+static void tick_handler(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(tick_work, tick_handler);
+
+static void tick_handler(struct k_work *work)
+{
+	struct cw_data_pkt pkt;
+
+	k_mutex_lock(&state_lock, K_FOREVER);
+	session_tick();
+	pkt.uptime_ms      = sys_cpu_to_le32(k_uptime_get_32());
+	pkt.pressure_cmmhg = sys_cpu_to_le16(sess.pressure_mmhg * 100);
+	pkt.pulse_bpm      = sim_pulse_bpm();
+	pkt.state          = sess.state;
+	pkt.cycle          = sess.cycle;
+	pkt.flags          = sess.flags;
+	k_mutex_unlock(&state_lock);
+
+	if (current_conn && notify_enabled) {
+		int err = bt_gatt_notify(current_conn, DATA_ATTR, &pkt, sizeof(pkt));
+
+		if (err && err != -ENOTCONN) {
+			LOG_WRN("notify failed (%d)", err);
+		}
+	}
+
+	k_work_schedule(&tick_work, K_MSEC(TICK_MS));
+}
+
+/* ------------------------------------------------------------------ */
+/* Advertising + connection management                                 */
+/* ------------------------------------------------------------------ */
+/* Not const: the name length is filled in at boot (see main) */
+static struct bt_data ad[] = {
+	BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
+	{ .type = BT_DATA_NAME_COMPLETE, .data_len = 0, .data = (const uint8_t *)adv_name },
+};
+
+static const struct bt_data sd[] = {
+	BT_DATA_BYTES(BT_DATA_UUID128_ALL, CW_SVC_UUID_VAL),
+};
+
+static void adv_work_handler(struct k_work *work)
+{
+	int err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, ad, ARRAY_SIZE(ad),
+				  sd, ARRAY_SIZE(sd));
+
+	if (err && err != -EALREADY) {
+		LOG_ERR("Advertising failed to start (%d)", err);
+		return;
+	}
+	LOG_INF("Advertising as \"%s\"", adv_name);
+}
+static K_WORK_DEFINE(adv_work, adv_work_handler);
+
+static void set_led(bool on)
+{
+#if HAVE_LED
+	gpio_pin_set_dt(&status_led, on);
+#endif
+}
+
+static void connected(struct bt_conn *conn, uint8_t err)
+{
+	if (err) {
+		LOG_WRN("Connection failed (0x%02x)", err);
+		return;
+	}
+	current_conn = bt_conn_ref(conn);
+	set_led(true);
+	LOG_INF("Connected");
+}
+
+static void disconnected(struct bt_conn *conn, uint8_t reason)
+{
+	LOG_INF("Disconnected (reason 0x%02x) - session keeps running locally", reason);
+	if (current_conn) {
+		bt_conn_unref(current_conn);
+		current_conn = NULL;
+	}
+	notify_enabled = false;
+	set_led(false);
+}
+
+static void recycled(void)
+{
+	/* Connection object freed -> safe to advertise again */
+	k_work_submit(&adv_work);
+}
+
+static void security_changed(struct bt_conn *conn, bt_security_t level,
+			     enum bt_security_err err)
+{
+	if (err) {
+		LOG_WRN("Security failed: level %d err %d", level, err);
+	} else {
+		LOG_INF("Security level %d (link encrypted)", level);
+	}
+}
+
+BT_CONN_CB_DEFINE(conn_callbacks) = {
+	.connected = connected,
+	.disconnected = disconnected,
+	.recycled = recycled,
+	.security_changed = security_changed,
+};
+
+/* ------------------------------------------------------------------ */
+
+int main(void)
+{
+	int err;
+
+	LOG_INF("Calf Wrap firmware v%s starting", APP_VERSION_STRING);
+
+#if HAVE_LED
+	if (gpio_is_ready_dt(&status_led)) {
+		gpio_pin_configure_dt(&status_led, GPIO_OUTPUT_INACTIVE);
+	}
+#endif
+
+	err = bt_enable(NULL);
+	if (err) {
+		LOG_ERR("bt_enable failed (%d)", err);
+		return 0;
+	}
+
+	/* Load stored bonds so paired phones reconnect without re-pairing */
+	settings_load();
+
+	snprintf(adv_name, sizeof(adv_name), "CalfWrap-v%s", APP_VERSION_STRING);
+	ad[1].data_len = strlen(adv_name);
+	bt_set_name(adv_name);
+
+	k_work_submit(&adv_work);
+	k_work_schedule(&tick_work, K_MSEC(TICK_MS));
+
+#if defined(CONFIG_MCUBOOT_IMG_MANAGER)
+	/*
+	 * FOTA failure handling: after an update, MCUboot boots the new image in
+	 * "test" mode. We only mark it permanent once the app has come up far
+	 * enough to bring Bluetooth up (which is what a future update needs).
+	 * If a signed-but-broken image crashes before this point, the next reset
+	 * makes MCUboot revert to the previous working image.
+	 */
+	if (!boot_is_img_confirmed()) {
+		err = boot_write_img_confirmed();
+		if (err) {
+			LOG_ERR("Failed to confirm new image (%d)", err);
+		} else {
+			LOG_INF("New image v%s confirmed", APP_VERSION_STRING);
+		}
+	}
+#endif
+
+	return 0;
+}

@@ -1,7 +1,0 @@
-#include "../app.overlay"
-
-/ {
-    chosen {
-        zephyr,code-partition = &boot_partition;
-    };
-};

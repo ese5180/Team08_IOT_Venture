@@ -1,0 +1,9 @@
+/* MCUboot image on the nRF7002 DK: same flash layout as the app,
+ * and MCUboot itself runs from the boot partition. */
+#include "../boards/nrf7002dk_partitions.dtsi"
+
+/ {
+	chosen {
+		zephyr,code-partition = &boot_partition;
+	};
+};

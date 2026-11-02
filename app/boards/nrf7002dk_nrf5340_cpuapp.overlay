@@ -1,0 +1,2 @@
+/* App image on the nRF7002 DK: use the MCUboot flash layout. */
+#include "nrf7002dk_partitions.dtsi"

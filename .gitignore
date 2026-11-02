@@ -1,6 +1,4 @@
-
-/build/
-/build-*/
-/firmware/keys/
-
-/.venv/
+build/
+app/build/
+# Signing keys - never commit
+*.pem
