@@ -11,9 +11,9 @@
 
 | Team Member Name   | Email Address                  |
 | ------------------ | ------------------------------ |
-| Amanda Garbellotto | [Email 1]                      |
+| Amanda Garbellotto | amandatg@engineering.upenn.edu |
 | Sofia Hedlund      | shedlund@engineering.upenn.edu |
-| Jiwanshi Shah      | [Email 3]                      |
+| Jiwanshi Shah      | jiwanshi@engineering.upenn.edu |
 
 **GitHub Repository URL: [github.com/ese5180/Team08_IOT_Venture](https://github.com/ese5180/Team08_IOT_Venture)**
 
