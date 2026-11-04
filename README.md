@@ -1,4 +1,3 @@
-
 # ESE5180: IoT Venture
 
 [](https://github.com/ese5180/iot-venture-skeleton#ese5180-iot-venture)
@@ -143,6 +142,12 @@ This is a combined diagram for communication and power.
 | SRS-05 | The system shall generate an alert if there are abnormal measurements after a specified number of compression attempts or if there is a hardware fault. |
 
 ### Firmware Security Implementation
+
+Bootloading process diagram: 
+
+![1793761184232](image/README/1793761184232.png)
+
+First, when we build a new version of the firmware (v2), the build tools sign it with our private key. They calculate a fingerprint of the image (a SHA-256 hash) and attach an ECDSA-P256 signature, producing a .bin file. Next, we send this file to the board from a phone over Bluetooth Low Energy using the nRF Connect Device Manager app. While this happens, the old firmware (v1) keeps running normally from slot 0 in the chip’s internal flash. The running application receives the image in small chunks and saves them into slot 1 on the board’s external SPI flash chip. When the upload is complete, it marks the new image as “test” and restarts the board. Then, on restart, the MCUboot bootloader runs first. It sees that an update is waiting, checks the hash to make sure the image wasn’t corrupted, and checks the signature to make sure it was signed with our key. If either check fails, MCUboot rejects the update and keeps running the old firmware. If both pass, it swaps the two slots, moving v2 into slot 0 and v1 into slot 1 as a backup, and then starts the application. Finally, the new firmware starts up, turns on Bluetooth, and confirms itself, which tells MCUboot to keep v2 permanently. If the new firmware crashes before it can confirm itself, the next restart makes MCUboot swap v1 back, so the device always ends up running working firmware.
 
 * How large is your bootloader?
 
