@@ -1,0 +1,11 @@
+# Application Kconfig.
+#
+# Report the firmware version from the VERSION file (e.g. "2.0.0") to Memfault,
+# so the version shown in the cloud matches the MCUboot image version and the
+# OTA release names. APPVERSION is set by the build from VERSION.
+config MEMFAULT_NCS_FW_VERSION
+	string
+	depends on MEMFAULT_NCS_FW_VERSION_STATIC
+	default "$(APPVERSION)"
+
+source "Kconfig.zephyr"

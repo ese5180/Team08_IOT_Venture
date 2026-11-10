@@ -1,0 +1,27 @@
+/*
+ * CalfWrap custom Memfault metrics (in addition to Zephyr's default set,
+ * Bluetooth metrics and battery metrics, which the SDK adds automatically).
+ * Docs: https://docs.memfault.com/docs/mcu/metrics-api
+ */
+
+/* ---- Heartbeat metrics: summarised every heartbeat interval ---- */
+
+/* Number of compression sessions that ran all their cycles */
+MEMFAULT_METRICS_KEY_DEFINE(sessions_completed, kMemfaultMetricType_Unsigned)
+/* Time the cuff spent running a session (therapy time) */
+MEMFAULT_METRICS_KEY_DEFINE(therapy_time_ms, kMemfaultMetricType_Timer)
+/* Latest pulse reading (simulated until the MAX30101 driver is added) */
+MEMFAULT_METRICS_KEY_DEFINE(pulse_bpm, kMemfaultMetricType_Unsigned)
+/* Safety events: session timeouts, pressure-limit clamps, rejected configs */
+MEMFAULT_METRICS_KEY_DEFINE(safety_events, kMemfaultMetricType_Unsigned)
+
+/* ---- Session metrics: one Memfault "session" per compression session ----
+ * Sent as soon as the session ends, so each therapy session shows up in the
+ * cloud on its own with these values.
+ */
+MEMFAULT_METRICS_SESSION_KEY_DEFINE(compression)
+MEMFAULT_METRICS_KEY_DEFINE_WITH_SESSION(target_mmhg, kMemfaultMetricType_Unsigned, compression)
+MEMFAULT_METRICS_KEY_DEFINE_WITH_SESSION(peak_mmhg, kMemfaultMetricType_Unsigned, compression)
+MEMFAULT_METRICS_KEY_DEFINE_WITH_SESSION(cycles_done, kMemfaultMetricType_Unsigned, compression)
+/* 1 = ran all cycles, 0 = stopped early (user stop, timeout or pressure limit) */
+MEMFAULT_METRICS_KEY_DEFINE_WITH_SESSION(completed, kMemfaultMetricType_Unsigned, compression)

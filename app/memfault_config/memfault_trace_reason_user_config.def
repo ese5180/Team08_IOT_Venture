@@ -1,0 +1,12 @@
+/*
+ * CalfWrap trace events: important one-off events that show up in the device
+ * timeline and Issues in the Memfault / nRF Cloud dashboard.
+ * Docs: https://docs.memfault.com/docs/mcu/trace-events
+ */
+
+/* A session hit the 20-minute absolute limit and was vented */
+MEMFAULT_TRACE_REASON_DEFINE(session_timeout)
+/* Pressure went above the 45 mmHg firmware ceiling and was vented */
+MEMFAULT_TRACE_REASON_DEFINE(pressure_limit)
+/* A config write over BLE was out of range or arrived mid-session */
+MEMFAULT_TRACE_REASON_DEFINE(config_rejected)

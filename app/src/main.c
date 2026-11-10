@@ -15,6 +15,9 @@
  *   SERS-02  config/command writes require an encrypted (paired) link
  *   SERS-03  session + safety limits run locally; a BLE disconnect never stops them
  *   SRS-02   hard pressure/time limits enforced in firmware (below the ~1 psi relief valve)
+ *
+ * Fleet management (3.6): session/safety/pulse data is reported to Memfault
+ * through fleet.c (fleet_* calls below). See fleet.c for details.
  */
 
 #include <stdio.h>
@@ -29,6 +32,8 @@
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/uuid.h>
 #include <app_version.h>
+
+#include "fleet.h"
 
 #if defined(CONFIG_MCUBOOT_IMG_MANAGER)
 #include <zephyr/dfu/mcuboot.h>
@@ -114,6 +119,7 @@ static struct {
 	uint16_t hold_elapsed_s;
 	uint32_t session_elapsed_s;
 	uint8_t flags;
+	bool aborted;            /* stopped early (user stop, timeout, limit) */
 } sess;
 
 static bool notify_enabled;
@@ -146,8 +152,10 @@ static void session_start(void)
 	sess.hold_elapsed_s = 0;
 	sess.session_elapsed_s = 0;
 	sess.flags = 0;
+	sess.aborted = false;
 	LOG_INF("Session start: target=%u mmHg hold=%u s cycles=%u",
 		cfg.target_mmhg, cfg.hold_s, cfg.cycles);
+	fleet_session_started(cfg.target_mmhg);
 }
 
 static void session_stop(void)
@@ -156,6 +164,7 @@ static void session_stop(void)
 	if (sess.state != CW_IDLE) {
 		sess.state = CW_DEFLATE;
 		sess.cycle = cfg.cycles; /* finish after this deflate */
+		sess.aborted = true;
 		LOG_INF("Session stop requested -> venting");
 	}
 }
@@ -170,6 +179,7 @@ static void session_tick(void)
 	if (sess.session_elapsed_s >= SESSION_MAX_S && sess.state != CW_DEFLATE) {
 		sess.flags |= BIT(0);
 		LOG_WRN("Session timeout -> venting");
+		fleet_safety_event(FLEET_EVT_SESSION_TIMEOUT);
 		session_stop();
 	}
 
@@ -191,10 +201,12 @@ static void session_tick(void)
 		sess.pressure_mmhg = (sess.pressure_mmhg > DEFLATE_RATE) ?
 				     sess.pressure_mmhg - DEFLATE_RATE : 0;
 		if (sess.pressure_mmhg == 0) {
+			fleet_cycle_done();
 			if (sess.cycle >= cfg.cycles) {
 				sess.state = CW_IDLE;
 				sess.cycle = 0;
 				LOG_INF("Session complete");
+				fleet_session_ended(!sess.aborted);
 			} else {
 				sess.cycle++;
 				sess.state = CW_INFLATE;
@@ -209,6 +221,7 @@ static void session_tick(void)
 	if (sess.pressure_mmhg > TARGET_MMHG_MAX) {
 		sess.pressure_mmhg = TARGET_MMHG_MAX;
 		sess.flags |= BIT(1);
+		fleet_safety_event(FLEET_EVT_PRESSURE_LIMIT);
 		session_stop();
 	}
 }
@@ -253,6 +266,7 @@ static ssize_t config_write(struct bt_conn *conn, const struct bt_gatt_attr *att
 	    req.cycles < CYCLES_MIN || req.cycles > CYCLES_MAX) {
 		LOG_WRN("Rejected config: %u mmHg / %u s / %u cycles",
 			req.target_mmhg, req.hold_s, req.cycles);
+		fleet_safety_event(FLEET_EVT_CONFIG_REJECTED);
 		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
 	}
 
@@ -260,6 +274,7 @@ static ssize_t config_write(struct bt_conn *conn, const struct bt_gatt_attr *att
 	if (sess.state != CW_IDLE) {
 		k_mutex_unlock(&state_lock);
 		LOG_WRN("Rejected config: session running");
+		fleet_safety_event(FLEET_EVT_CONFIG_REJECTED);
 		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
 	}
 	cfg = req;
@@ -328,16 +343,23 @@ static K_WORK_DELAYABLE_DEFINE(tick_work, tick_handler);
 static void tick_handler(struct k_work *work)
 {
 	struct cw_data_pkt pkt;
+	uint16_t pressure;
+	bool pump_on;
 
 	k_mutex_lock(&state_lock, K_FOREVER);
 	session_tick();
+	pressure           = sess.pressure_mmhg;
+	pump_on            = (sess.state == CW_INFLATE);
 	pkt.uptime_ms      = sys_cpu_to_le32(k_uptime_get_32());
-	pkt.pressure_cmmhg = sys_cpu_to_le16(sess.pressure_mmhg * 100);
+	pkt.pressure_cmmhg = sys_cpu_to_le16(pressure * 100);
 	pkt.pulse_bpm      = sim_pulse_bpm();
 	pkt.state          = sess.state;
 	pkt.cycle          = sess.cycle;
 	pkt.flags          = sess.flags;
 	k_mutex_unlock(&state_lock);
+
+	/* Fleet management: peak pressure, pulse metric, battery drain */
+	fleet_tick(pressure, pkt.pulse_bpm, pump_on);
 
 	if (current_conn && notify_enabled) {
 		int err = bt_gatt_notify(current_conn, DATA_ATTR, &pkt, sizeof(pkt));
@@ -441,6 +463,13 @@ int main(void)
 		gpio_pin_configure_dt(&status_led, GPIO_OUTPUT_INACTIVE);
 	}
 #endif
+
+	/* Fleet management: register the Memfault BLE service callbacks
+	 * (must happen before Bluetooth is enabled) */
+	err = fleet_init();
+	if (err) {
+		LOG_ERR("fleet_init failed (%d)", err);
+	}
 
 	err = bt_enable(NULL);
 	if (err) {
