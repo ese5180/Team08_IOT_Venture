@@ -174,3 +174,105 @@ In the secondary slot (slot 1) on the DK's external 8 MB Macronix MX25R6435F SPI
   * Failures can include, but are not limited to, invalid signatures, faulty code with a valid signature, and corrupted firmware downloads.
 
 We enabled several features to handle firmware update failures. For invalid or missing signatures, such as an image signed with the wrong key, an unsigned image, or one that was tampered with, MCUboot verifies the image’s ECDSA-P256 signature against our public key before installing it. If the check fails, the image is rejected and the device keeps running its current firmware. For corrupted downloads, caused by bit errors or a truncated upload, MCUboot also checks the image’s SHA-256 hash, so a corrupted image fails validation and is never installed. An upload that is interrupted partway through is never marked for testing, so the old image keeps running. For faulty code that still carries a valid signature, we use MCUboot’s swap-using-move mode with test-and-confirm. The new image first boots in test mode and only confirms itself once Bluetooth has started successfully. If it crashes or resets before confirming, MCUboot swaps the previous image back on the next boot. Finally, to protect against power loss during an update, swap-using-move records its progress in flash as it goes, so MCUboot resumes the swap on the next boot instead of leaving a half-written image.
+
+## 3.7 Closed-Loop HIL: PPG Sensor
+
+Firmware for the CalfWrap PPG sensor (SparkFun SEN-15219: MAX30101 optical sensor + MAX32664 biometric hub) was written, flashed and checked with real instruments in a **write → build → flash → measure → commit or revert** loop. Code, evidence and the full iteration log are in [`hil/ppg_max32664/`](hil/ppg_max32664/). The log, including failures, is in [`HIL_LOG.md`](hil/ppg_max32664/HIL_LOG.md).
+
+### Prompt / requirements used
+
+| ID | Requirement | How it was verified |
+|---|---|---|
+| REQ-PPG-01 | Firmware boots the hub into application mode within 1.5 s of power-up | Timestamp of the first successful device-mode read (UART) |
+| REQ-PPG-02 | All I2C transactions return status 0x00 during a 60 s run | Saleae I2C decode, count of non-zero status bytes (must be 0) |
+| REQ-PPG-03 | With a finger on the sensor, firmware reports finger detected and a heart rate within 40–180 BPM after ≤ 10 s | UART log + comparison with a phone/watch |
+| REQ-PPG-04 | Without a finger, firmware reports no finger and does not output a BPM value as valid | UART log + unit test |
+| REQ-PPG-05 | Sample polling period is configurable via Kconfig (default 40 ms / 25 Hz) | Saleae: period between read bursts |
+
+### Hardware and wiring
+
+| Sensor pin | nRF7002 DK pin | Saleae | Notes |
+|---|---|---|---|
+| 3V3 | DK VDD (1.8 V) | n/a | Sensor runs at the DK's 1.8 V rail (team checked: hub supply range 1.7–3.0 V) |
+| GND | GND | GND | All grounds common |
+| SDA | P1.02 (Arduino SDA, `i2c1`) | CH1 | Sensor board pull-ups, nRF internal pull-ups **off** |
+| SCL | P1.03 (Arduino SCL, `i2c1`) | CH0 | |
+| MFIO | P1.10 (D8), reserved | n/a | **Not wired yet** |
+| RESET | P1.11 (D9), reserved | n/a | **Not wired yet** |
+
+_Photo of the setup: TODO_
+
+**Board choice.** The plan was the nRF5340 DK (3.0 V I/O). We used the **nRF7002 DK** instead, which has the same nRF5340 SoC as our product firmware and an onboard J-Link, so `west flash` runs without a human in the loop (our XIAO nRF52840 needs a double-tap reset to flash). Two differences mattered:
+- **I/O voltage is 1.8 V.** The Saleae measured the bus idle-high at 1.77–1.79 V. Before connecting the sensor we checked that its pull-ups would not drive 3.3 V into 1.8 V pins: it is powered from the DK's 1.8 V rail, so its pull-ups also sit at 1.8 V (measured 1.79 V).
+- **P1.04/P1.05 (Arduino D2/D3) belong to the network core** on this board (`nrf-gpio-forwarder`), so MFIO/RESET were moved to P1.10/P1.11.
+
+### Results
+
+| Req | Result | Measured | Evidence (`hil/ppg_max32664/evidence/`) |
+|---|---|---|---|
+| REQ-PPG-01 | PASS* | Application mode confirmed 256 ms after nRF reset | `serial/boot_no_finger.png` |
+| REQ-PPG-02 | PASS | 60 s: 4,490 reads, 0 non-zero status, 0 NACKs. With finger: 2,988 reads, 0 non-zero status | `req02_req05_60s_nofinger.sal`, `*_i2c.csv.gz` |
+| REQ-PPG-03 | PASS (reference reading pending) | Finger detected with valid BPM 6.9 s after reset; steady 57–60 BPM at 99 % confidence, SpO2 98–99 % | `serial/finger_onset.png`, `serial/finger_steady.png`, `req03_req04_finger_test.sal` |
+| REQ-PPG-04 | PASS | Finger removed: BPM invalid on the next sample, `finger: no  HR ---` | `serial/finger_removed.png`, ztest |
+| REQ-PPG-05 | PASS | Poll period 40.06 ms mean (39.2–41.1 ms), set by `CONFIG_MAX32664_POLL_PERIOD_MS` | `req02_req05_60s_nofinger.sal` |
+| Unit tests | PASS | 7/7 ztest cases on `qemu_cortex_m3` | `ztest_qemu_output.txt` |
+
+\* Measured from nRF reset; the hub stays powered across an nRF reset. A full power-cycle measurement is still to do.
+
+Other measurements: hub firmware **10.1.0**; SCL 100.0 kHz; the hub needs no hardware reset in our setup because it boots into application mode at power-up.
+
+#### Serial console
+
+![Boot and no finger](hil/ppg_max32664/evidence/serial/boot_no_finger.png)
+![Finger placed](hil/ppg_max32664/evidence/serial/finger_onset.png)
+![Finger on, steady](hil/ppg_max32664/evidence/serial/finger_steady.png)
+![Finger removed](hil/ppg_max32664/evidence/serial/finger_removed.png)
+
+The images are the exact UART text captured with `tools/serial_capture.py` and drawn by `tools/serial_to_png.py`. The `.log` file next to each image is the raw capture.
+
+#### One BPM read on the Saleae (finger on)
+
+`one_bpm_read_finger_i2c.csv`: one 40 ms poll cycle.
+
+| Step | Bytes on the bus | Meaning |
+|---|---|---|
+| Write | `55W 00 00` → read `00 00` | Hub status: success, no error bits (bit 0 = sensor comm error) |
+| Write | `55W 12 00` → read `00 01` | 1 sample in the output FIFO |
+| Write | `55W 12 01` → read `00 02 56 63 03 DA 03` | Status OK, HR 0x0256 = 59.8 BPM, conf 0x63 = 99 %, SpO2 0x03DA = 98.6 %, state 3 = finger |
+
+### How the driver works
+
+- **Files.** `src/max32664_hub.c/.h` talks to the hardware (I2C and GPIO). `src/max32664_proto.c/.h` is pure logic (no hardware calls) so it can be unit-tested in QEMU. `src/main.c` is the app.
+- **Command/response.** Every hub command is: write `[family][index][data…]`, wait (2 ms, or 45 ms for enable commands), then read `[status][data…]`. The write and read are separate I2C transactions because the hub needs that delay to prepare its answer. Values come from SparkFun's `SparkFun_Bio_Sensor_Hub_Library`, which we ported to Zephyr APIs.
+- **Status byte.** The first byte of every read. `0x00` = success. `max32664_status_to_errno()` turns anything else into a Zephyr error code (e.g. `0x05` "busy" → `-EAGAIN`).
+- **Start-up.** `max32664_init()` reads the device mode (family 0x02) and checks it is `0x00` (application) not `0x08` (bootloader). `max32664_config_bpm()` then sets output = algorithm data, FIFO threshold = 1, turns on automatic gain control, the MAX30101 LEDs and the heart-rate algorithm, and waits 1 s.
+- **Reading.** Every 40 ms: read hub status, read how many samples are in the FIFO, then read them (6 bytes each: HR×10, confidence, SpO2×10, state) and report the newest.
+- **Valid BPM.** Only when the state byte says *finger* (3) **and** confidence ≥ `CONFIG_MAX32664_MIN_CONFIDENCE` (50 %). Without a finger the HR field can still hold a number, so we never trust it alone (REQ-PPG-04).
+- **Why MFIO matters.** The hub reads MFIO when RESET is released: high → application mode, low → bootloader. With RESET wired, `CONFIG_MAX32664_HW_RESET=y` runs that sequence (MFIO high, RESET low 10 ms, RESET high, wait 1 s). MFIO can later be a "data ready" interrupt, so the nRF can sleep instead of polling (low-power feature).
+- **Recovery.** If start-up fails, the app retries every second. After 10 failed polls in a row it restarts the hub. It never goes silent.
+
+### What went wrong and how we fixed it
+
+1. **Wrong board for the plan.** The task assumed the nRF5340 DK (3.0 V I/O); we had the nRF7002 DK (1.8 V). We measured the I/O rail and the sensor's pull-up voltage before connecting it to the bus.
+2. **MFIO/RESET pins taken.** P1.04/P1.05 are forwarded to the network core on the nRF7002 DK; found in the board devicetree, moved to P1.10/P1.11.
+3. **Step 0 GPIO toggle not seen by the Saleae.** We confirmed over J-Link that the firmware toggled P1.10 (register reads), so the problem was the probe wiring. Step 0 was deferred because MFIO isn't wired.
+4. **Wrong GPIO register offsets while debugging.** We first read nRF52 offsets (`OUT` at +0x504). On the nRF5340 it is +0x004.
+5. **Bus test without the sensor.** With no sensor there are no pull-ups and the bus stays at 0 V. A test-only overlay (`bus_test_pullups.overlay`) enabled the nRF internal pull-ups to check the 100 kHz clock and the 0x55 address byte.
+6. **Command delay.** Our first test used 6 ms and wrongly called it the library value; the SparkFun library uses 2 ms. Corrected in the driver.
+7. **Firmware went silent during the first finger test.** The DK was dropping off USB (seen as the J-Link disappearing mid-flash). The old `main()` returned on a failed start-up and stayed idle. Fixed by reseating USB directly to the Mac and by adding start-up retries and hub restart on repeated errors.
+
+### Build and run
+
+```sh
+cd hil/ppg_max32664
+source tools/ncs-env.sh   # NCS v3.4.0 toolchain env (paths for this Mac)
+west build -b nrf7002dk/nrf5340/cpuapp --no-sysbuild -d build .
+west flash -d build --dev-id 1050758927
+west build -b qemu_cortex_m3 --no-sysbuild -d build_tests tests && west build -d build_tests -t run
+```
+
+The console is on the DK's second VCOM port (`/dev/tty.usbmodem…3`, 115200 baud).
+
+### Low-power feature (3.7 part 2)
+
+_To do: PPK2 before/after table._

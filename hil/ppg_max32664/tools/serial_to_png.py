@@ -32,7 +32,7 @@ def main():
     font = ImageFont.truetype(FONT, 15)
     title_font = ImageFont.truetype(FONT, 13)
     lh, pad, bar_h = 20, 14, 30
-    width = max(760, int(max((font.getlength(l) for l in lines), default=0)) + 2 * pad)
+    width = max(940, int(max((font.getlength(l) for l in lines), default=0)) + 2 * pad)
     height = bar_h + pad * 2 + lh * len(lines)
 
     img = Image.new("RGB", (width, height), BG)

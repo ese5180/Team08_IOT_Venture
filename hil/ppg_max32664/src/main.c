@@ -28,45 +28,71 @@ static void log_sample(const struct ppg_data *d)
 	}
 }
 
-int main(void)
+/* Consecutive poll errors before we assume the hub reset and start over. */
+#define MAX_CONSECUTIVE_ERRORS 10
+
+/*
+ * Bring the hub up and start the BPM algorithm. Retries forever (1 s apart)
+ * instead of giving up: if the hub is still booting, or was power-cycled by
+ * a loose wire, the app recovers on its own instead of going silent.
+ */
+static void hub_start(void)
 {
 	struct max32664_version ver;
 	int err;
 
-	err = max32664_init();
-	if (err) {
-		LOG_ERR("hub init failed (%d)", err);
-		return 0;
+	while (1) {
+		err = max32664_init();
+		if (!err) {
+			/* k_uptime_get() counts from nRF reset. */
+			LOG_INF("REQ-PPG-01: application mode confirmed %lld ms after boot",
+				k_uptime_get());
+			if (max32664_read_version(&ver) == 0) {
+				LOG_INF("hub firmware %u.%u.%u", ver.major, ver.minor,
+					ver.revision);
+			}
+			err = max32664_config_bpm(1);
+			if (!err) {
+				return;
+			}
+			LOG_ERR("configBpm failed (%d)", err);
+		} else {
+			LOG_ERR("hub init failed (%d)", err);
+		}
+		LOG_WRN("retrying hub start in 1 s");
+		k_msleep(1000);
 	}
-	/* k_uptime_get() counts from nRF reset, i.e. from power-up/flash. */
-	LOG_INF("REQ-PPG-01: application mode confirmed %lld ms after boot",
-		k_uptime_get());
+}
 
-	if (max32664_read_version(&ver) == 0) {
-		LOG_INF("hub firmware %u.%u.%u", ver.major, ver.minor, ver.revision);
-	}
-
-	err = max32664_config_bpm(1);
-	if (err) {
-		LOG_ERR("configBpm failed (%d)", err);
-		return 0;
-	}
-
+int main(void)
+{
 	struct ppg_data d = {0};
 	bool last_finger = false;
-	uint32_t polls = 0, errors = 0, empty = 0;
+	uint32_t polls = 0, errors = 0, consecutive = 0;
+	int err;
+
+	hub_start();
 
 	while (1) {
 		int64_t next = k_uptime_get() + CONFIG_MAX32664_POLL_PERIOD_MS;
 
 		err = max32664_read_bpm(&d);
 		if (err == -ENODATA) {
-			empty++;
+			consecutive = 0; /* hub answered, just no new sample */
 		} else if (err) {
 			errors++;
-		} else if (d.finger_detected != last_finger) {
-			last_finger = d.finger_detected;
-			log_sample(&d); /* log state changes immediately */
+			if (++consecutive >= MAX_CONSECUTIVE_ERRORS) {
+				LOG_ERR("%u errors in a row, restarting hub", consecutive);
+				consecutive = 0;
+				hub_start();
+				continue;
+			}
+		} else {
+			consecutive = 0;
+			if (d.finger_detected != last_finger) {
+				last_finger = d.finger_detected;
+				log_sample(&d); /* log finger on/off immediately */
+			}
 		}
 
 		if (++polls % CONFIG_MAX32664_LOG_STATS_EVERY == 0) {

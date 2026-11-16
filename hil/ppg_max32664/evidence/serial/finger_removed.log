@@ -1,0 +1,12 @@
+[00:00:49.475,616] <inf> ppg_app: finger: yes  HR 59.0 bpm  conf 99%  SpO2 98.5%
+[00:00:50.480,102] <inf> ppg_app: finger: yes  HR 59.5 bpm  conf 99%  SpO2 98.4%
+[00:00:51.483,764] <inf> ppg_app: finger: yes  HR 59.8 bpm  conf 99%  SpO2 98.6%
+[00:00:52.487,396] <inf> ppg_app: finger: yes  HR 59.7 bpm  conf 99%  SpO2 98.8%
+[00:00:53.490,051] <inf> ppg_app: finger: yes  HR 59.6 bpm  conf 99%  SpO2 98.8%
+[00:00:54.492,706] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:55.141,723] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:00:55.495,330] <inf> ppg_app: finger: no   HR --- (state 1)
+[00:00:56.498,962] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:00:57.501,556] <inf> ppg_app: finger: no   HR --- (state 1)
+[00:00:58.501,281] <inf> ppg_app: finger: no   HR --- (state 1)
+[00:00:59.504,974] <inf> ppg_app: finger: no   HR --- (state 0)
