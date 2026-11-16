@@ -20,10 +20,17 @@ Logic analyzer: Saleae Logic 8 (D10922AE7BA96287), Logic 2 v2.4.48.
 | 3 | 2026-11-16 | 1 (no sensor) | Analog idle check, sensor unplugged, step-0 firmware | Saleae analog CH0/CH1 idle at 0.03 V: no pull-ups on the bus, as expected with no sensor. | INFO |
 | 4 | 2026-11-16 | 1 (no sensor) | `i2c1` @ 100 kHz; write `0x02 0x00` (read device mode) to 0x55 every 100 ms. Test-only build with nRF internal pull-ups (`bus_test_pullups.overlay`). | Bus idle-high 1.77 V (nRF7002 DK I/O rail = 1.8 V). I2C decode: write to 0x55, NACK, STOP, 10× per s (period 100.3 ms). SCL 100.0 kHz (9.9–10.1 µs per clock). SCL rise 30–70 %: 1.2 µs median (10 MS/s analog), slightly above the 1.0 µs Standard-mode limit, which is expected with the weak (~13 kΩ) internal pull-ups. UART (VCOM1): `no response from 0x55 (err -5)` each poll. | PASS for the bus-side checks. ACK cannot be tested without the sensor. |
 
-Evidence: `evidence/step1_bustest.sal`, `evidence/step1_bustest_i2c.csv`, `evidence/step1_bustest_scl_analog_10MSps.sal`.
+| 5 | 2026-11-16 | 1 (sensor) | Sensor connected (SDA/SCL, powered from the DK at ~1.8 V; team checked the datasheet: 1.7–3.0 V). Voltage check first, still on the bus-test build. | SDA/SCL idle at 1.79 V (sensor pull-ups go to the DK's 1.8 V rail). Safe for the nRF. | PASS (safe to proceed) |
+| 6 | 2026-11-16 | 1 + 2 (sensor) | Normal build: nRF internal pull-ups OFF, sensor pull-ups only. Same `0x02 0x00` read-device-mode poll. | 2 s capture: 19 writes + 18 reads, **0 address NACKs**. Write `55W 02 00` all ACKed; every read `55R 00 00` = status 0x00 (success), mode 0x00 (**application mode**). Write→read delay 6.47 ms (≥ 6 ms command delay). SCL 100.0 kHz. Idle 1.79 V. UART: `status 0x00 mode 0x00` on every poll. | PASS: 0x55 ACKs; hub in application mode. RESET/MFIO are not wired; the hub booted into app mode by itself at power-up, so the RESET-pulse criterion is not tested yet. |
+
+Evidence: `evidence/step1_bustest.sal`, `evidence/step1_bustest_i2c.csv` (ASCII radix: `U` = 0x55), `evidence/step1_bustest_scl_analog_10MSps.sal`; with sensor: `evidence/step1_sensor_voltage_check.sal`, `evidence/step1_sensor.sal`, `evidence/step1_sensor_i2c.csv` (hex).
 `evidence/step0_mfio_1khz.sal` is the empty capture from iteration 1 (probe not on P1.10).
 
-## Open issue: sensor voltage on the nRF7002 DK
+## Sensor voltage on the nRF7002 DK (resolved)
+
+Resolved in iteration 5: the sensor is powered from the DK at ~1.8 V (within its 1.7–3.0 V range per the team's datasheet check), so its pull-ups sit at 1.79 V. The note below applied only to a 3.3 V supply.
+
+### Original concern
 
 The nRF7002 DK I/O rail measures 1.77 V. The SparkFun SEN-15219 pull-ups go to its own 3V3 input. Connecting the sensor as-is would pull SDA/SCL to about 3.3 V on 1.8 V nRF pins, which is above the nRF5340's absolute maximum (VDD + 0.3 V). This needs a team decision before the sensor goes on the bus: an I2C level shifter (1.8 V to 3.3 V), or use the nRF5340 DK (3.0 V I/O).
 
