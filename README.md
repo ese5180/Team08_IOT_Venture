@@ -333,3 +333,228 @@ west build -b qemu_cortex_m3 --no-sysbuild -d build_tests tests && west build -d
 ```
 
 The console is on the DK's second VCOM port (`/dev/tty.usbmodem…3`, 115200 baud).
+
+
+## 3.8 Concept Refinement
+
+### 3.8.1 Concept Review & Refresh
+
+#### Description
+
+Smart Calf Recovery Wraps is a portable pair of inflatable calf wraps intended for adults seeking convenient calf compression after exercise. Each wrap combines pneumatic compression, pressure sensing, optical sensing, and Bluetooth Low Energy (BLE) connectivity.
+
+Our refined design uses the Seeed Studio XIAO nRF52840 Sense as the intended product controller. The pneumatic system includes an inflatable bladder, air pump, electrically controlled release valve, pressure sensor, and independent mechanical pressure-relief valve. A connected phone interface will allow users to control sessions and view measurements and device status.
+
+We will first implement and validate pressure-controlled compression. We will then evaluate whether optical measurements can provide useful feedback or inform later compression cycles. Improved recovery or circulation has not yet been demonstrated by our prototype.
+
+#### Product Function
+
+The user secures the wraps around their calves and starts a session through the phone interface. Each controller operates its pump and release valve to perform inflation, holding, and deflation cycles.
+
+The pressure sensor measures bladder pressure and provides feedback for compression control. The optical sensor collects pulse-related measurements. Initially, optical measurements will be displayed and evaluated rather than used as a validated measure of recovery or an automatic trigger for increased compression.
+
+The intended session sequence is:
+
+1. **Idle:** Wait for a session command with the pump off and the bladder vented.
+2. **Pre-session checks:** Check sensor communication and confirm that configuration values are within permitted limits.
+3. **Inflation:** Run the pump while monitoring pressure and elapsed inflation time.
+4. **Hold:** Maintain the programmed compression interval within pressure limits.
+5. **Deflation:** Stop the pump and release air from the bladder.
+6. **Repeat or finish:** Begin the next programmed cycle or return to idle.
+7. **Fault handling:** Stop inflation, initiate pressure release, and report the fault.
+
+Local pressure and timing limits will operate independently of the phone connection. The mechanical relief valve will provide an additional pressure-release path independent of firmware.
+
+##### Current Development Status
+
+| Area | Current status |
+|---|---|
+| PPG sensor communication | I2C communication and measurements documented on the nRF7002 DK |
+| Optical measurement validation | Finger-based readings documented; calf placement and performance during compression remain to be evaluated |
+| PPG power optimization | Sensor-only PPK2 measurements documented before and after duty cycling |
+| BLE application | Communication and session-control code present in the repository |
+| Compression state machine | Implemented using simulated pressure values |
+| Physical pneumatic control | Pressure sensor, pump, valve, and bladder integration remains to be completed |
+| Final controller integration | Migration and validation on the intended XIAO nRF52840 Sense remain to be completed |
+| Complete wearable system | Assembly, power-system validation, and end-to-end testing remain to be completed |
+
+#### Target Market & Demographics
+
+##### Who will use the product?
+
+Our initial target users are U.S. adults who exercise regularly, particularly recreational runners, cyclists, and gym users seeking convenient calf compression after activity.
+
+The initial use case is a seated, post-exercise session at home or in a similar stationary setting.
+
+##### Who will purchase the product?
+
+Individual consumers are the primary intended purchasers, initially through direct online sales. Gyms and recovery studios could become secondary customers after the consumer design has been validated.
+
+##### Where will the product be deployed?
+
+We propose an initial U.S. launch. The product will communicate directly with a phone over BLE, without requiring a dedicated gateway.
+
+##### What differentiates the product?
+
+Our proposed differentiation is the combination of:
+
+- A portable, calf-focused form factor.
+- Pressure-controlled pneumatic compression.
+- Optical measurements with signal-validity feedback.
+- Wireless session control and status monitoring.
+- A target price intended to make the product accessible to recreational athletes.
+
+The usefulness of optical feedback and the affordability of the complete design still require validation.
+
+##### Pricing and Initial Sales Target
+
+Our original target price is **$149 per pair**, subject to revision after completing the hardware BOM, operating-cost estimates, and financial model.
+
+Our initial planning target is **500–2,000 pairs**, corresponding to **$74,500–$298,000 in gross sales** at $149 per pair. This is a planning scenario rather than a validated sales forecast.
+
+The current retail-module BOM does not yet support the $149 target. Production-cost estimates and customer price feedback will determine whether we can retain this price.
+
+#### Stakeholders
+
+| Stakeholder | Relationship to the project | Input or relevance |
+|---|---|---|
+| Recreational runners consulted during concept development | Potential users | Helped identify calf discomfort after running as a problem worth investigating |
+| A teammate's father with marathon experience | Experienced runner and potential user | Shared experience of calf discomfort and interest in post-exercise recovery |
+| Archita Padmanabhan, medical student | Health-related stakeholder | Provided an early discussion of compression and recovery considerations |
+| Team members | Designers and prototype evaluators | Contribute exercise experience and evaluate usability during development |
+| Course teaching team | Technical reviewers | Provide feedback on implementation, component selection, and project requirements |
+
+**Existing stakeholder contact:** Archita Padmanabhan — archita.padmanabhan@msom.org
+
+Further stakeholder discussions will focus on:
+
+- Wrap fit and comfort.
+- Ease of putting on and removing the device.
+- Pump noise and portability.
+- Preferred session controls and feedback.
+- Willingness to pay.
+- Whether optical measurements are understandable and useful.
+
+These are planned interview topics, not findings from completed interviews.
+
+#### System-Level Diagrams
+
+##### Device Architecture
+
+The diagram below represents one wrap. The intended product consists of two wraps, each with its own sensing and pneumatic-control components.
+
+```mermaid
+flowchart TD
+    Phone["Phone interface"] <-->|BLE| MCU["XIAO nRF52840 Sense"]
+
+    subgraph Sensing["Sensing"]
+        PPG["PPG sensor"]
+        Pressure["Pressure sensor"]
+    end
+
+    subgraph Actuation["Pneumatic control"]
+        Drivers["Pump and valve drivers"]
+        Pump["Air pump"]
+        Valve["Release valve"]
+        Bladder["Inflatable bladder"]
+        Relief["Mechanical relief valve"]
+    end
+
+    PPG -->|I2C| MCU
+    Pressure -->|I2C| MCU
+    MCU -->|Control signals| Drivers
+    Drivers --> Pump
+    Drivers --> Valve
+    Pump -->|Air| Bladder
+    Bladder -->|Pressure connection| Pressure
+    Bladder -->|Air release| Valve
+    Bladder -->|Independent relief path| Relief
+```
+
+##### Component Functions
+
+| Component | Intended function |
+|---|---|
+| XIAO nRF52840 Sense | Runs sensing, compression control, BLE communication, and local fault handling |
+| SparkFun SEN-15219 PPG sensor | Collects optical pulse-related measurements; calf suitability remains to be evaluated |
+| Pressure sensor | Measures bladder pressure for feedback and fault detection |
+| Air pump | Inflates the bladder |
+| Driver circuitry | Switches actuator loads under MCU control |
+| Electrically controlled release valve | Releases air during deflation and fault handling |
+| Mechanical pressure-relief valve | Provides an independent means of releasing excess pressure |
+| Inflatable bladder and fabric wrap | Apply compression and retain the wearable assembly |
+| Phone interface | Provides session controls, measurements, and device-status information |
+| Battery and power circuitry | Supply the controller, sensors, and actuators |
+
+##### Pneumatic Connections
+
+The pump supplies air to the bladder. Tubing branches connect the bladder pressure to the pressure sensor, release valve, and mechanical relief valve.
+
+The mechanical relief valve will connect through a T-connector and compatible hose-barb adapter. Its opening pressure and airflow capacity must be verified in the assembled pneumatic system.
+
+##### Power Architecture
+
+The final battery and regulator arrangement remains under refinement. The completed power diagram will identify:
+
+- Battery sources and capacities.
+- Controller and sensor supply rails.
+- Pump and valve supply rails.
+- Regulators and driver circuitry.
+- Ground connections.
+- Charging arrangements, where applicable.
+
+The power budget will account for actuator startup, operating duty cycles, and conversion losses.
+
+#### Security Requirements
+
+| ID | Requirement |
+|---|---|
+| SERS-01 | The device shall reject malformed commands and configuration values outside permitted limits. |
+| SERS-02 | Configuration changes and session-control commands shall require an authorized, encrypted BLE connection. |
+| SERS-03 | Loss of BLE connectivity shall not disable local pressure monitoring or fault handling. |
+| SERS-04 | The bootloader shall verify firmware authenticity and integrity before installing an update. |
+| SERS-05 | Firmware updates shall be permitted only when compression is stopped and the bladder is vented. |
+| SERS-06 | Access to stored or transmitted session information shall be restricted to authorized users. |
+| SERS-07 | Loss of communication shall not cause an automatic increase in compression or restart a stopped session. |
+
+These requirements define the intended product behavior. Each must be verified on the integrated hardware before being marked complete.
+
+#### Hardware Requirements
+
+| ID | Requirement |
+|---|---|
+| HRS-01 | Each wrap shall include an optical sensor capable of collecting pulse-related measurements. |
+| HRS-02 | Each wrap shall include a pressure sensor capable of measuring bladder pressure throughout inflation, holding, and deflation. |
+| HRS-03 | The controller shall operate the pump and release valve independently through appropriate driver circuitry. |
+| HRS-04 | Each wrap shall support BLE communication with a phone. |
+| HRS-05 | Each bladder shall have a mechanical pressure-relief path independent of firmware. |
+| HRS-06 | The power system shall support normal operation and actuator startup without controller resets. |
+| HRS-07 | The wearable assembly shall securely retain the bladder, sensors, tubing, and electronics. |
+| HRS-08 | The device shall provide an accessible means to stop compression and release pressure. |
+| HRS-09 | Electrical interfaces shall use compatible supply and logic voltages. |
+| HRS-10 | Pressure limits, relief-valve behavior, and pressure-release performance shall be documented and verified before on-body pneumatic testing. |
+
+Bladder pressure and pressure applied to the user's calf are distinct quantities. The relationship between them must be evaluated for the assembled wrap.
+
+#### Software Requirements
+
+| ID | Requirement |
+|---|---|
+| SRS-01 | Firmware shall acquire pressure and optical measurements and identify invalid or stale readings. |
+| SRS-02 | Compression control shall use explicit idle, pre-session check, inflation, hold, deflation, and fault states. |
+| SRS-03 | Firmware shall enforce pressure limits, inflation timeouts, and a maximum session duration. |
+| SRS-04 | A stop command or detected fault shall stop inflation and initiate pressure release. |
+| SRS-05 | When connected, the device shall transmit measurements, session state, and fault information over BLE. |
+| SRS-06 | Local monitoring and fault handling shall operate without a phone connection. |
+| SRS-07 | Invalid optical measurements shall not cause increased compression. |
+| SRS-08 | Loss of valid pressure feedback during compression shall trigger fault handling. |
+| SRS-09 | Configuration values shall be checked before use and rejected if outside permitted limits. |
+| SRS-10 | A firmware update shall be confirmed only after the required startup checks pass. |
+| SRS-11 | Firmware shall distinguish measured sensor values from simulated development data. |
+| SRS-12 | Following a reset or interrupted session, the device shall enter a defined startup state without automatically resuming compression. |
+
+##### Remaining Validation
+
+The next development steps are to integrate the physical pressure sensor and pneumatic actuators, replace simulated pressure with measured feedback, validate the power system, and test fault handling on the assembled prototype.
+
+Optical measurements must also be evaluated at the intended calf location and during compression. Successful finger-based PPG measurements do not establish reliable calf measurements or demonstrate improved recovery.
