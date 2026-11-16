@@ -212,7 +212,7 @@ _Photo of the setup: TODO_
 |---|---|---|---|
 | REQ-PPG-01 | PASS* | Application mode confirmed 256 ms after nRF reset | `serial/boot_no_finger.png` |
 | REQ-PPG-02 | PASS | 60 s: 4,490 reads, 0 non-zero status, 0 NACKs. With finger: 2,988 reads, 0 non-zero status | `req02_req05_60s_nofinger.sal`, `*_i2c.csv.gz` |
-| REQ-PPG-03 | PASS (reference reading pending) | Finger detected with valid BPM 6.9 s after reset; steady 57–60 BPM at 99 % confidence, SpO2 98–99 % | `serial/finger_onset.png`, `serial/finger_steady.png`, `req03_req04_finger_test.sal` |
+| REQ-PPG-03 | PASS | Finger detected with valid BPM 6.9 s after reset; steady 57–60 BPM at 99 % confidence, SpO2 98–99 %. Phone/watch reference during the test: ~58–60 BPM | `serial/finger_onset.png`, `serial/finger_steady.png`, `req03_req04_finger_test.sal` |
 | REQ-PPG-04 | PASS | Finger removed: BPM invalid on the next sample, `finger: no  HR ---` | `serial/finger_removed.png`, ztest |
 | REQ-PPG-05 | PASS | Poll period 40.06 ms mean (39.2–41.1 ms), set by `CONFIG_MAX32664_POLL_PERIOD_MS` | `req02_req05_60s_nofinger.sal` |
 | Unit tests | PASS | 7/7 ztest cases on `qemu_cortex_m3` | `ztest_qemu_output.txt` |
