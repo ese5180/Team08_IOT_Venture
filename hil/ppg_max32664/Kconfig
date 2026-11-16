@@ -26,6 +26,15 @@ config MAX32664_HW_RESET
 	  application-mode boot sequence. Leave off until RESET and MFIO
 	  are physically wired.
 
+config MAX32664_LED_PA
+	hex "Fixed MAX30101 LED pulse amplitude (0 = automatic gain control)"
+	default 0x0
+	range 0x0 0xFF
+	help
+	  0.2 mA per step. 0 keeps the hub's AGC, which can drive the LEDs
+	  hard with a finger on. Our 1.8 V sensor supply cannot deliver that,
+	  so prj.conf sets a fixed, lower value.
+
 config MAX32664_LOG_STATS_EVERY
 	int "Print one summary line every N polls"
 	default 25

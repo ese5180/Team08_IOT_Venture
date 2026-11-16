@@ -24,6 +24,8 @@
 #define MAX32664_FAM_READ_DEVICE_MODE 0x02
 #define MAX32664_FAM_OUTPUT_MODE      0x10
 #define MAX32664_FAM_READ_DATA_OUTPUT 0x12
+#define MAX32664_FAM_WRITE_REGISTER   0x40
+#define MAX32664_FAM_READ_REGISTER    0x41
 #define MAX32664_FAM_ENABLE_SENSOR    0x44
 #define MAX32664_FAM_ENABLE_ALGORITHM 0x52
 #define MAX32664_FAM_IDENTITY         0xFF
@@ -33,10 +35,14 @@
 #define MAX32664_IDX_SET_THRESHOLD    0x01 /* under OUTPUT_MODE */
 #define MAX32664_IDX_NUM_SAMPLES      0x00 /* under READ_DATA_OUTPUT */
 #define MAX32664_IDX_READ_DATA        0x01 /* under READ_DATA_OUTPUT */
-#define MAX32664_IDX_MAX30101         0x03 /* under ENABLE_SENSOR */
+#define MAX32664_IDX_MAX30101         0x03 /* under ENABLE_SENSOR and WRITE/READ_REGISTER */
 #define MAX32664_IDX_AGC_ALGO         0x00 /* under ENABLE_ALGORITHM */
 #define MAX32664_IDX_WHRM_ALGO        0x02 /* under ENABLE_ALGORITHM */
 #define MAX32664_IDX_HUB_VERSION      0x03 /* under IDENTITY */
+
+/* MAX30101 registers (written through the hub) */
+#define MAX30101_REG_LED1_PA          0x0C /* red LED pulse amplitude, 0.2 mA/step */
+#define MAX30101_REG_LED2_PA          0x0D /* IR LED pulse amplitude */
 
 /* Values */
 #define MAX32664_OUTPUT_ALGO_DATA     0x02 /* output mode: algorithm results only */

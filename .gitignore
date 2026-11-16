@@ -5,3 +5,4 @@ app/build/
 
 # HIL app build dirs
 hil/**/build*/
+hil/**/.cache/

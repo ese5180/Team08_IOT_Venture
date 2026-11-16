@@ -204,7 +204,7 @@ The manual's closed-loop feature set has two parts, both done on the SparkFun SE
 | SDA | P1.02 (Arduino SDA, `i2c1`) | CH1 | Sensor board pull-ups, nRF internal pull-ups **off** |
 | SCL | P1.03 (Arduino SCL, `i2c1`) | CH0 | |
 | MFIO | P1.10 (D8), reserved | n/a | **Not wired yet** |
-| RESET | P1.11 (D9), reserved | n/a | **Not wired yet** |
+| RESET | P1.11 (D9) | n/a | Wired: firmware pulses RESET low 10 ms at start-up and on hub restart (`CONFIG_MAX32664_HW_RESET`) |
 
 ![HIL setup: Saleae Logic 8, nRF7002 DK and SparkFun SEN-15219 on the breadboard](hil/ppg_max32664/evidence/setup_photo.jpg)
 

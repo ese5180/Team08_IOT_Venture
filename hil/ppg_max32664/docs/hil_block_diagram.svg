@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 870" width="1200" height="870" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#374151"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="870" fill="#ffffff"/>
+
+  <text x="600" y="34" text-anchor="middle" font-size="20" font-weight="bold" fill="#111827">CalfWrap PPG sensor: closed-loop HIL setup (IoT Venture 3.7)</text>
+
+  <!-- ===== Column A: development host ===== -->
+  <rect x="20" y="56" width="380" height="584" rx="10" fill="#f9fafb" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="210" y="80" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Development host: MacBook</text>
+
+  <!-- Hapimatic core -->
+  <rect x="36" y="92" width="348" height="140" rx="8" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="210" y="112" text-anchor="middle" font-size="13" font-weight="bold" fill="#5b21b6">Hapimatic core (open-source, hooks in ~/.claude)</text>
+  <rect x="56" y="122" width="308" height="40" rx="6" fill="#ffffff" stroke="#7c3aed"/>
+  <text x="210" y="140" text-anchor="middle" font-size="13" font-weight="bold" fill="#111827">Claude Code: AI agent</text>
+  <text x="210" y="155" text-anchor="middle" font-size="11" fill="#374151">writes firmware, runs tools, reads results</text>
+  <text x="210" y="182" text-anchor="middle" font-size="11.5" fill="#374151">hook-dispatcher.py runs on every tool event:</text>
+  <text x="210" y="198" text-anchor="middle" font-size="11.5" fill="#374151">idle-gap warnings · stall / retry-loop warnings</text>
+  <text x="210" y="214" text-anchor="middle" font-size="11.5" fill="#374151">lint-on-write · plugin loader</text>
+
+  <!-- tool boxes -->
+  <g font-size="12" fill="#111827">
+    <rect x="36" y="248" width="348" height="44" rx="6" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="48" y="266" font-weight="bold">west + NCS v3.4.0 toolchain</text>
+    <text x="48" y="282" fill="#374151">build firmware; run ztest on qemu_cortex_m3</text>
+
+    <rect x="36" y="302" width="348" height="44" rx="6" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="48" y="320" font-weight="bold">nrfutil / J-Link commander</text>
+    <text x="48" y="336" fill="#374151">flash, reset, halt CPU, read GPIO registers</text>
+
+    <rect x="36" y="356" width="348" height="44" rx="6" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="48" y="374" font-weight="bold">pyserial: serial_capture.py → serial_to_png.py</text>
+    <text x="48" y="390" fill="#374151">UART log → README screenshots</text>
+
+    <rect x="36" y="410" width="348" height="44" rx="6" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="48" y="428" font-weight="bold">Logic 2 MCP server (127.0.0.1:10530)</text>
+    <text x="48" y="444" fill="#374151">capture, I2C decode, analog voltage, export</text>
+
+    <rect x="36" y="464" width="348" height="44" rx="6" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="48" y="482" font-weight="bold">ppk2-api (PPK2_MP): ppk2_measure.py</text>
+    <text x="48" y="498" fill="#374151">source mode 1.8 V, 100 kS/s current log</text>
+
+    <rect x="36" y="518" width="348" height="44" rx="6" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="48" y="536" font-weight="bold">git</text>
+    <text x="48" y="552" fill="#374151">commit after every passing step</text>
+  </g>
+
+  <!-- not used -->
+  <rect x="36" y="574" width="348" height="54" rx="6" fill="#f3f4f6" stroke="#9ca3af" stroke-dasharray="4 3"/>
+  <text x="48" y="594" font-size="12" font-weight="bold" fill="#6b7280">Not used in this work</text>
+  <text x="48" y="610" font-size="11.5" fill="#6b7280">hapi server / web app sessions; Hapimatic hardware</text>
+  <text x="48" y="624" font-size="11.5" fill="#6b7280">plugins (paid). Instruments were driven directly.</text>
+
+  <!-- ===== Column B: instruments ===== -->
+  <text x="545" y="292" text-anchor="middle" font-size="14" font-weight="bold" fill="#111827">Instruments</text>
+
+  <rect x="440" y="302" width="210" height="98" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+  <text x="545" y="324" text-anchor="middle" font-size="13" font-weight="bold" fill="#111827">J-Link (on the DK)</text>
+  <text x="545" y="342" text-anchor="middle" font-size="11.5" fill="#374151">SWD: flash / debug</text>
+  <text x="545" y="358" text-anchor="middle" font-size="11.5" fill="#374151">VCOM1: Zephyr UART log</text>
+  <text x="545" y="374" text-anchor="middle" font-size="11.5" fill="#374151">serial 1050758927</text>
+
+  <rect x="440" y="410" width="210" height="44" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+  <text x="545" y="428" text-anchor="middle" font-size="13" font-weight="bold" fill="#111827">Saleae Logic 8</text>
+  <text x="545" y="444" text-anchor="middle" font-size="11.5" fill="#374151">CH0 SCL, CH1 SDA (dig + analog)</text>
+
+  <rect x="440" y="464" width="210" height="44" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+  <text x="545" y="482" text-anchor="middle" font-size="13" font-weight="bold" fill="#111827">Nordic PPK2</text>
+  <text x="545" y="498" text-anchor="middle" font-size="11.5" fill="#374151">VOUT 1.8 V → sensor power</text>
+
+  <rect x="440" y="518" width="210" height="44" rx="8" fill="#e5e7eb" stroke="#4b5563" stroke-width="1.5"/>
+  <text x="545" y="536" text-anchor="middle" font-size="13" font-weight="bold" fill="#111827">GitHub</text>
+  <text x="545" y="552" text-anchor="middle" font-size="11.5" fill="#374151">feature/ppg-hil → main</text>
+
+  <!-- tool -> instrument arrows -->
+  <g stroke="#374151" stroke-width="1.5" fill="none">
+    <line x1="384" y1="324" x2="438" y2="324" marker-end="url(#arr)"/>
+    <line x1="384" y1="378" x2="438" y2="378" marker-start="url(#arr)"/>
+    <line x1="384" y1="432" x2="438" y2="432" marker-end="url(#arr)" marker-start="url(#arr)"/>
+    <line x1="384" y1="486" x2="438" y2="486" marker-end="url(#arr)" marker-start="url(#arr)"/>
+    <line x1="384" y1="540" x2="438" y2="540" marker-end="url(#arr)"/>
+  </g>
+
+  <!-- ===== Column C: hardware under test ===== -->
+  <rect x="700" y="56" width="480" height="344" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="940" y="80" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">nRF7002 DK: nRF5340 app core (1.8 V I/O)</text>
+
+  <g font-size="12" fill="#111827">
+    <rect x="716" y="92" width="448" height="44" rx="6" fill="#ffffff" stroke="#16a34a"/>
+    <text x="728" y="110" font-weight="bold">main.c: app</text>
+    <text x="728" y="126" fill="#374151">bring-up + retry; continuous 40 ms poll OR duty cycle 15 s / 60 s</text>
+
+    <rect x="716" y="144" width="448" height="44" rx="6" fill="#ffffff" stroke="#16a34a"/>
+    <text x="728" y="162" font-weight="bold">max32664_hub.c: driver</text>
+    <text x="728" y="178" fill="#374151">write [family][index][data] → 2 / 45 ms → read [status][data]</text>
+
+    <rect x="716" y="196" width="448" height="44" rx="6" fill="#ffffff" stroke="#16a34a"/>
+    <text x="728" y="214" font-weight="bold">max32664_proto.c: pure parsing (ztest 7/7)</text>
+    <text x="728" y="230" fill="#374151">status byte → errno; 6-byte frame → BPM, conf, SpO2, finger</text>
+
+    <rect x="716" y="248" width="448" height="44" rx="6" fill="#ffffff" stroke="#16a34a"/>
+    <text x="728" y="266" font-weight="bold">Zephyr RTOS: I2C (i2c1 TWIM) · GPIO · logging</text>
+    <text x="728" y="282" fill="#374151">devicetree overlay + Kconfig (poll period, confidence, duty cycle)</text>
+
+    <text x="728" y="314" fill="#374151">I2C: SDA P1.02 · SCL P1.03 · 100 kHz · nRF pull-ups off</text>
+    <text x="728" y="332" fill="#374151">MFIO P1.10 / RESET P1.11 reserved (not wired yet)</text>
+    <text x="728" y="350" fill="#374151">UART console → J-Link VCOM1, 115200</text>
+  </g>
+
+  <!-- J-Link -> DK -->
+  <line x1="650" y1="350" x2="698" y2="350" stroke="#374151" stroke-width="1.5" marker-end="url(#arr)" marker-start="url(#arr)"/>
+
+  <!-- I2C bus between DK and sensor -->
+  <line x1="860" y1="400" x2="860" y2="470" stroke="#111827" stroke-width="2.5"/>
+  <line x1="900" y1="400" x2="900" y2="470" stroke="#111827" stroke-width="2.5"/>
+  <text x="852" y="392" text-anchor="end" font-size="11" fill="#374151">SDA</text>
+  <text x="908" y="392" font-size="11" fill="#374151">SCL</text>
+  <text x="912" y="448" font-size="12" font-weight="bold" fill="#111827">I2C · address 0x55 · 100 kHz · 1.8 V</text>
+  <!-- Saleae tap -->
+  <line x1="650" y1="432" x2="900" y2="432" stroke="#d97706" stroke-width="1.5" stroke-dasharray="5 3"/>
+  <circle cx="860" cy="432" r="4" fill="#d97706"/>
+  <circle cx="900" cy="432" r="4" fill="#d97706"/>
+  <text x="672" y="426" font-size="11" fill="#92400e">probes on the bus</text>
+
+  <!-- Sensor -->
+  <rect x="700" y="470" width="480" height="160" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5"/>
+  <text x="940" y="492" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">SparkFun SEN-15219 PPG sensor (1.8 V)</text>
+  <rect x="716" y="506" width="230" height="110" rx="6" fill="#ffffff" stroke="#dc2626"/>
+  <text x="831" y="528" text-anchor="middle" font-size="13" font-weight="bold" fill="#111827">MAX32664 hub @ 0x55</text>
+  <text x="831" y="546" text-anchor="middle" font-size="11.5" fill="#374151">runs HR / SpO2 algorithm</text>
+  <text x="831" y="562" text-anchor="middle" font-size="11.5" fill="#374151">status byte on every reply</text>
+  <text x="831" y="578" text-anchor="middle" font-size="11.5" fill="#374151">output FIFO (6-byte frames)</text>
+  <text x="831" y="598" text-anchor="middle" font-size="11.5" fill="#374151">idle 7.6 mA, LEDs on ~18–20 mA</text>
+  <rect x="990" y="506" width="174" height="110" rx="6" fill="#ffffff" stroke="#dc2626"/>
+  <text x="1077" y="528" text-anchor="middle" font-size="13" font-weight="bold" fill="#111827">MAX30101</text>
+  <text x="1077" y="546" text-anchor="middle" font-size="11.5" fill="#374151">red + IR LEDs</text>
+  <text x="1077" y="562" text-anchor="middle" font-size="11.5" fill="#374151">photodiode</text>
+  <text x="1077" y="578" text-anchor="middle" font-size="11.5" fill="#374151">(blood volume signal)</text>
+  <line x1="946" y1="561" x2="988" y2="561" stroke="#374151" stroke-width="1.5" marker-end="url(#arr)" marker-start="url(#arr)"/>
+
+  <!-- PPK2 -> sensor power -->
+  <line x1="650" y1="486" x2="680" y2="486" stroke="#d97706" stroke-width="2"/>
+  <line x1="680" y1="486" x2="680" y2="600" stroke="#d97706" stroke-width="2"/>
+  <line x1="680" y1="600" x2="714" y2="600" stroke="#d97706" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- ===== Bottom: closed loop ===== -->
+  <rect x="20" y="652" width="1160" height="206" rx="10" fill="#f9fafb" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="600" y="676" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">Closed loop, repeated per change (19 iterations logged in HIL_LOG.md)</text>
+
+  <g font-size="13" font-weight="bold" fill="#111827" text-anchor="middle">
+    <rect x="40" y="690" width="170" height="44" rx="22" fill="#f3e8ff" stroke="#7c3aed"/>
+    <text x="125" y="717">1. Write</text>
+    <rect x="232" y="690" width="170" height="44" rx="22" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="317" y="717">2. Build + test</text>
+    <rect x="424" y="690" width="170" height="44" rx="22" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="509" y="717">3. Flash</text>
+    <rect x="616" y="690" width="170" height="44" rx="22" fill="#fef3c7" stroke="#d97706"/>
+    <text x="701" y="717">4. Measure</text>
+    <rect x="808" y="690" width="170" height="44" rx="22" fill="#f0fdf4" stroke="#16a34a"/>
+    <text x="893" y="717">5. Compare to REQ</text>
+    <rect x="1000" y="690" width="170" height="44" rx="22" fill="#e5e7eb" stroke="#4b5563"/>
+    <text x="1085" y="717">6. Commit / revert</text>
+  </g>
+  <g stroke="#374151" stroke-width="1.5" fill="none">
+    <line x1="210" y1="712" x2="230" y2="712" marker-end="url(#arr)"/>
+    <line x1="402" y1="712" x2="422" y2="712" marker-end="url(#arr)"/>
+    <line x1="594" y1="712" x2="614" y2="712" marker-end="url(#arr)"/>
+    <line x1="786" y1="712" x2="806" y2="712" marker-end="url(#arr)"/>
+    <line x1="978" y1="712" x2="998" y2="712" marker-end="url(#arr)"/>
+    <path d="M1150,730 L1150,782 L62,782 L62,736" marker-end="url(#arr)"/>
+  </g>
+  <g font-size="11" fill="#374151" text-anchor="middle">
+    <text x="125" y="752">Claude Code</text>
+    <text x="317" y="752">west, ztest (QEMU)</text>
+    <text x="509" y="752">west flash (nrfutil)</text>
+    <text x="701" y="752">Saleae · PPK2 · UART</text>
+    <text x="893" y="752">pass / fail criteria</text>
+    <text x="1085" y="752">git push</text>
+  </g>
+  <text x="600" y="776" text-anchor="middle" font-size="11" fill="#6b7280">next iteration</text>
+
+  <text x="40" y="810" font-size="12.5" fill="#111827"><tspan font-weight="bold">Feature 1, peripheral (Saleae):</tspan> 0x55 ACKed, app mode, REQ-PPG-01..05 pass: 0 bad status bytes in 60 s, 40.06 ms poll, 57–60 BPM vs 58–60 reference.</text>
+  <text x="40" y="832" font-size="12.5" fill="#111827"><tspan font-weight="bold">Feature 2, low-power (PPK2):</tspan> sensor on 15 s every 60 s, LEDs + algorithm off in between: 20.5 mA → 10.2 mA average with finger (−50.4 %).</text>
+</svg>

@@ -196,9 +196,15 @@ int max32664_config_bpm(uint8_t mode)
 	if (err) {
 		return err;
 	}
-	/* Automatic gain control: adjusts LED current to the skin/finger. */
-	err = hub_write_byte(MAX32664_FAM_ENABLE_ALGORITHM, MAX32664_IDX_AGC_ALGO, 1,
-			     MAX32664_ENABLE_DELAY_MS);
+	/*
+	 * Automatic gain control adjusts LED current to the skin/finger. With a
+	 * fixed LED current configured (CONFIG_MAX32664_LED_PA != 0) AGC is
+	 * left OFF: with a finger, AGC drove the LEDs to ~190 mA pulses, which
+	 * pulled our 1.8 V sensor rail below the hub's 1.7 V minimum and reset
+	 * the hub (HIL_LOG iterations 15 and 20).
+	 */
+	err = hub_write_byte(MAX32664_FAM_ENABLE_ALGORITHM, MAX32664_IDX_AGC_ALGO,
+			     CONFIG_MAX32664_LED_PA ? 0 : 1, MAX32664_ENABLE_DELAY_MS);
 	if (err) {
 		return err;
 	}
@@ -214,6 +220,32 @@ int max32664_config_bpm(uint8_t mode)
 	if (err) {
 		return err;
 	}
+#if CONFIG_MAX32664_LED_PA
+	/*
+	 * Fixed LED drive: write the MAX30101 pulse-amplitude registers through
+	 * the hub (family 0x40 WRITE_REGISTER, index 0x03 = MAX30101), like
+	 * SparkFun writeRegisterMAX30101(). 0.2 mA per step.
+	 */
+	const uint8_t pa_regs[] = {MAX30101_REG_LED1_PA, MAX30101_REG_LED2_PA};
+
+	for (size_t i = 0; i < ARRAY_SIZE(pa_regs); i++) {
+		const uint8_t cmd[4] = {MAX32664_FAM_WRITE_REGISTER, MAX32664_IDX_MAX30101,
+					pa_regs[i], CONFIG_MAX32664_LED_PA};
+
+		err = hub_xfer(cmd, sizeof(cmd), MAX32664_CMD_DELAY_MS, NULL, 0);
+		if (err) {
+			return err;
+		}
+	}
+	uint8_t pa_now = 0;
+	const uint8_t rd[3] = {MAX32664_FAM_READ_REGISTER, MAX32664_IDX_MAX30101,
+			       MAX30101_REG_LED2_PA};
+
+	if (hub_xfer(rd, sizeof(rd), MAX32664_CMD_DELAY_MS, &pa_now, 1) == 0) {
+		LOG_INF("LED current fixed: PA 0x%02x (~%u.%u mA), AGC off", pa_now,
+			pa_now / 5, (pa_now % 5) * 2);
+	}
+#endif
 	k_msleep(MAX32664_ALGO_SETTLE_MS);
 	LOG_INF("BPM algorithm running (mode %u)", mode);
 	return 0;
