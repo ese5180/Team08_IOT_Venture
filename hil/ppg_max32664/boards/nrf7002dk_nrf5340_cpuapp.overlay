@@ -1,0 +1,23 @@
+/*
+ * nRF7002 DK (nRF5340 app core) wiring for the MAX32664 biometric hub.
+ *
+ * I2C: i2c1 on P1.02 (SDA) / P1.03 (SCL), the DK's Arduino SDA/SCL pins.
+ * Standard mode (100 kHz). The board's pinctrl for i2c1 has no bias
+ * setting, so the nRF internal pull-ups are OFF: the SparkFun breakout
+ * provides the pull-ups (solder jumper, enabled by default).
+ *
+ * MFIO / RESET: P1.04 and P1.05 (Arduino D2/D3) belong to the network core
+ * on the nRF7002 DK (board node "nrf-gpio-forwarder"), so we reserve
+ * P1.10 / P1.11 (D8/D9). They are NOT wired yet.
+ */
+&i2c1 {
+	status = "okay";
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+};
+
+/ {
+	zephyr,user {
+		mfio-gpios  = <&gpio1 10 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio1 11 GPIO_ACTIVE_LOW>;
+	};
+};

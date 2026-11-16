@@ -2,3 +2,6 @@ build/
 app/build/
 # Signing keys - never commit
 *.pem
+
+# HIL app build dirs
+hil/**/build*/

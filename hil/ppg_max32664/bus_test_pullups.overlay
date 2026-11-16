@@ -1,0 +1,21 @@
+/*
+ * TEST ONLY: bus check with NO sensor attached.
+ *
+ * With nothing on the bus there are no pull-ups, so SDA/SCL can never go
+ * high and the analyzer sees nothing. This overlay turns on the nRF's
+ * internal pull-ups (~13 kOhm to the DK's own I/O rail) so we can verify
+ * the I2C waveform (clock rate, address byte) on the Saleae.
+ *
+ * Never use this build with the sensor connected: its board already has
+ * pull-ups, and the I2C stays clean only with one set.
+ *   west build ... -- -DEXTRA_DTC_OVERLAY_FILE=bus_test_pullups.overlay
+ */
+&pinctrl {
+	i2c1_default: i2c1_default {
+		group1 {
+			psels = <NRF_PSEL(TWIM_SDA, 1, 2)>,
+				<NRF_PSEL(TWIM_SCL, 1, 3)>;
+			bias-pull-up;
+		};
+	};
+};
