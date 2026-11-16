@@ -200,7 +200,9 @@ Firmware for the CalfWrap PPG sensor (SparkFun SEN-15219: MAX30101 optical senso
 | MFIO | P1.10 (D8), reserved | n/a | **Not wired yet** |
 | RESET | P1.11 (D9), reserved | n/a | **Not wired yet** |
 
-_Photo of the setup: TODO_
+![HIL setup: Saleae Logic 8, nRF7002 DK and SparkFun SEN-15219 on the breadboard](hil/ppg_max32664/evidence/setup_photo.jpg)
+
+_HIL setup: Saleae Logic 8 (left) on the I2C lines, nRF7002 DK (center) connected to the Mac over its debugger USB port, SparkFun SEN-15219 PPG sensor (red board) on the breadboard (right)._
 
 **Board choice.** The plan was the nRF5340 DK (3.0 V I/O). We used the **nRF7002 DK** instead, which has the same nRF5340 SoC as our product firmware and an onboard J-Link, so `west flash` runs without a human in the loop (our XIAO nRF52840 needs a double-tap reset to flash). Two differences mattered:
 - **I/O voltage is 1.8 V.** The Saleae measured the bus idle-high at 1.77–1.79 V. Before connecting the sensor we checked that its pull-ups would not drive 3.3 V into 1.8 V pins: it is powered from the DK's 1.8 V rail, so its pull-ups also sit at 1.8 V (measured 1.79 V).
