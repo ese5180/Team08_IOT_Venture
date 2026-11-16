@@ -270,6 +270,10 @@ cd hil/ppg_max32664
 source tools/ncs-env.sh   # NCS v3.4.0 toolchain env (paths for this Mac)
 west build -b nrf7002dk/nrf5340/cpuapp --no-sysbuild -d build .
 west flash -d build --dev-id 1050758927
+# low-power (duty-cycled) build:
+west build -b nrf7002dk/nrf5340/cpuapp --no-sysbuild -d build_lowpower . -- -DEXTRA_CONF_FILE=lowpower.conf
+# measure sensor current (PPK2 source mode, 1.8 V):
+~/ppk2-venv/bin/python tools/ppk2_measure.py 30 out/run --source --settle 10
 west build -b qemu_cortex_m3 --no-sysbuild -d build_tests tests && west build -d build_tests -t run
 ```
 
@@ -277,4 +281,35 @@ The console is on the DK's second VCOM port (`/dev/tty.usbmodem…3`, 115200 bau
 
 ### Low-power feature (3.7 part 2)
 
-_To do: PPK2 before/after table._
+**Goal.** CalfWrap only needs a heart-rate reading every so often, not a continuous stream. So the low-power build runs the PPG sensor in **measurement windows**: sensor on for 15 s, report the last valid BPM, then LEDs + algorithm off until the next window, every 60 s (`CONFIG_PPG_DUTY_CYCLE`, `lowpower.conf`).
+
+**Why not just read less often?** The MAX30101 LEDs and the hub's algorithm run continuously inside the sensor no matter how often the nRF polls it. Polling less would barely change the sensor current. The saving comes from turning the sensor off (`max32664_stop_bpm()`: algorithm off, MAX30101 off, AGC off). It works without RESET/MFIO because the hub stays in application mode and keeps answering I2C.
+
+**Measurement setup.** PPK2 in **source-meter mode at 1.8 V** powering only the sensor (PPK2 VOUT → sensor power, PPK2 GND → DK GND, VIN unused). 1.8 V matches the nRF7002 DK I/O rail, so the sensor's I2C pull-ups never exceed the nRF pin voltage. Measured with `tools/ppk2_measure.py` at 100 kS/s. The nRF5340 itself is not measured: on the nRF7002 DK that needs a solder-bridge change (cut SB16, solder SB17), which we did not do on a shared board.
+
+| Sensor current (1.8 V) | Baseline: continuous | Low-power: 15 s / 60 s window | Change |
+|---|---|---|---|
+| Average, finger on | **20.5 mA** (30 s) | **10.2 mA** (one full 60 s period) | **−50.4 %** |
+| Average, no finger | 8.75 mA | ≈ 7.7 mA (off phase dominates) | ≈ −12 % |
+| While sensor on (window) | 20.5 mA | 17.5 mA | |
+| While sensor off | n/a | **7.64 mA** (hub idle floor) | |
+| Peak (100 kS/s sample) | 193 mA (LED pulses) | 193 mA (LED pulses) | same |
+
+Evidence: `evidence/power/baseline_finger*`, `baseline_nofinger*`, `lowpower_finger*` (1 ms current CSVs, gzipped), `lowpower_period_summary.txt`.
+
+![Baseline during the PPK2 run](hil/ppg_max32664/evidence/serial/baseline_finger_powerrun.png)
+![Low-power duty cycle](hil/ppg_max32664/evidence/serial/lowpower_duty_cycle.png)
+
+**Re-checks after the change (nothing broke).** I2C during the baseline power run: 1,910 reads, 0 non-zero status bytes, 0 NACKs. Low-power run: no I2C errors while the sensor was powered; each window started the algorithm and turned it off again. The window with a finger reported **56.6 BPM at 95 % confidence**. ztest still 7/7.
+
+**Trade-offs.**
+- One reading per minute instead of a continuous stream. A window can miss if the finger/limb is not in place at that moment (our first window had no finger, so it reported `finger: no`).
+- Each window spends ~5 s of its 15 s waiting for the algorithm to lock on, so shorter windows risk no valid BPM.
+- The floor is now the hub's own **7.6 mA** idle current (≈ 75 % of what is left). Getting below it needs the hub's shutdown mode, which needs RESET wired (P1.11) to wake the hub up. That is the next optimization.
+
+**What went wrong during the power work.**
+1. *Two supply paths.* The sensor connector was still powered straight from DK VDD in parallel with the PPK2, so the PPK2 would have measured only part of the current. Fixed by making the PPK2 the only path.
+2. *Inrush reset the DK.* In ammeter mode, closing the PPK2 switch pulled up to ~1.2 A for ~7 ms from the DK's 1.8 V rail and reset the DK.
+3. *Corrupted current data.* The simple Python read loop dropped ~80 % of the PPK2 stream; dropped bytes shift the 4-byte sample framing and gave impossible values (22 A). Fixed with the library's threaded reader `PPK2_MP`.
+4. *Hub failed with the PPK2 in series.* The PPK2's shunt dropped the sensor rail to **1.647 V** during LED pulses (Saleae analog), below the hub's 1.7 V minimum. Fixed by switching to source mode (regulated 1.8 V; the DK also stopped resetting). The firmware also now waits 1 s after power-up before the first hub command, like the SparkFun library.
+5. *DK dropping off USB* (several times). Reseating the cable directly into the Mac fixed it.

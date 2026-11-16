@@ -47,6 +47,7 @@
 #define MAX32664_CMD_DELAY_MS         2
 #define MAX32664_ENABLE_DELAY_MS      45
 #define MAX32664_ALGO_SETTLE_MS       1000
+#define MAX32664_BOOT_WAIT_MS         1000 /* power-up/reset to first command */
 
 /* Algorithm "mode 1" report: 6 bytes per sample after the status byte */
 #define MAX32664_BPM_FRAME_LEN        6

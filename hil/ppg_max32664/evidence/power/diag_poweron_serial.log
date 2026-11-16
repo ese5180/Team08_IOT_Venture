@@ -1,0 +1,51 @@
+[00:00:02.408,538] <inf> max32664: BPM algorithm running (mode 1)
+[00:00:02.414,154] <wrn> max32664: cmd 00 00: status 0xff (unknown error)
+[00:00:02.453,887] <wrn> max32664: cmd 00 00: status 0xff (unknown error)
+[00:00:02.494,598] <wrn> max32664: cmd 00 00: status 0xff (unknown error)
+[00:00:02.531,433] <err> max32664: cmd 00 00: read failed (-5)
+[00:00:02.571,258] <err> max32664: cmd 00 00: read failed (-5)
+[00:00:02.611,083] <err> max32664: cmd 00 00: read failed (-5)
+[00:00:02.653,808] <wrn> max32664: cmd 00 00: status 0xff (unknown error)
+[00:00:02.691,619] <err> max32664: cmd 00 00: read failed (-5)
+[00:00:02.729,125] <err> max32664: cmd 00 00: write failed (-5)
+[00:00:02.770,935] <err> max32664: cmd 00 00: read failed (-5)
+[00:00:02.770,935] <err> ppg_app: 10 errors in a row, restarting hub
+[00:00:02.770,935] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:02.771,148] <err> max32664: cmd 02 00: write failed (-5)
+[00:00:02.771,148] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:03.771,240] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:03.775,817] <wrn> max32664: cmd 02 00: status 0xff (unknown error)
+[00:00:03.775,817] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:04.775,939] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:04.781,555] <wrn> max32664: cmd 02 00: status 0xff (unknown error)
+[00:00:04.781,555] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:05.781,646] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:05.787,261] <wrn> max32664: cmd 02 00: status 0xff (unknown error)
+[00:00:05.787,292] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:06.787,384] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:06.792,999] <wrn> max32664: cmd 02 00: status 0xff (unknown error)
+[00:00:06.793,029] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:07.793,090] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:07.795,806] <err> max32664: cmd 02 00: read failed (-5)
+[00:00:07.795,806] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:08.795,928] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:08.801,544] <wrn> max32664: cmd 02 00: status 0xff (unknown error)
+[00:00:08.801,544] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:09.801,635] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:09.807,128] <wrn> max32664: cmd 02 00: status 0xff (unknown error)
+[00:00:09.807,128] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:10.807,250] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:10.812,866] <wrn> max32664: cmd 02 00: status 0xff (unknown error)
+[00:00:10.812,896] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:11.812,988] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:11.817,687] <wrn> max32664: cmd 02 00: status 0xff (unknown error)
+[00:00:11.817,687] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:12.817,810] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:12.821,807] <wrn> max32664: cmd 02 00: status 0xff (unknown error)
+[00:00:12.821,838] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:13.821,929] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:13.827,117] <wrn> max32664: cmd 02 00: status 0xff (unknown error)
+[00:00:13.827,117] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:14.827,209] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:14.832,824] <wrn> max32664: cmd 02 00: status 0xff (unknown error)
+[00:00:14.832,824] <err> ppg_app: hub init failed (-5), retrying in 1 s

@@ -37,6 +37,12 @@ int max32664_read_version(struct max32664_version *ver);
 int max32664_config_bpm(uint8_t mode);
 
 /*
+ * Low-power: stop the algorithm and turn off the MAX30101 (LEDs off).
+ * The hub stays in application mode; call max32664_config_bpm() to restart.
+ */
+int max32664_stop_bpm(void);
+
+/*
  * Read the newest algorithm sample.
  * Returns 0 with @out filled, -ENODATA if the hub has no new sample yet,
  * or a negative errno on bus / status errors.

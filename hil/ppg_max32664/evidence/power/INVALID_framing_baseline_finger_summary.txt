@@ -1,0 +1,9 @@
+duration_s=30.0
+samples=578085 (~19.3 kS/s)
+avg_uA=6490256.5
+peak_uA=21939093.5
+peak_1ms_avg_uA=12390419.5
+min_uA=1974.0
+p01_uA=7940.3
+median_uA=3956030.5
+p99_uA=21796786.2

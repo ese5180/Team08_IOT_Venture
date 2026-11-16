@@ -32,6 +32,28 @@ config MAX32664_LOG_STATS_EVERY
 	help
 	  With 40 ms polling, 25 = once per second. Keeps the UART light.
 
+config PPG_DUTY_CYCLE
+	bool "Low-power: measure in windows, sensor off in between"
+	help
+	  Instead of running the sensor all the time, turn it on for
+	  PPG_MEAS_WINDOW_S seconds every PPG_MEAS_PERIOD_S seconds, report
+	  the last valid heart rate, then turn the LEDs and algorithm off.
+	  CalfWrap only needs periodic readings, not a continuous stream.
+
+config PPG_MEAS_PERIOD_S
+	int "Seconds between the starts of two measurement windows"
+	default 60
+	depends on PPG_DUTY_CYCLE
+
+config PPG_MEAS_WINDOW_S
+	int "Length of one measurement window (s)"
+	default 15
+	depends on PPG_DUTY_CYCLE
+	help
+	  Includes the 1 s algorithm settle time. In testing a valid BPM
+	  appeared about 5.5 s after the algorithm started, so 15 s leaves
+	  margin for the algorithm to lock on.
+
 module = MAX32664
 module-str = max32664
 source "subsys/logging/Kconfig.template.log_config"

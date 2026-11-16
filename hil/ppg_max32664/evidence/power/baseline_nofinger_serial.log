@@ -1,0 +1,28 @@
+�Jb����她����m��[00:01:21.683,563] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:01:22.183,776] <err> max32664: cmd 02 00: write failed (-116)
+[00:01:22.183,776] <err> ppg_app: hub init failed (-116), retrying in 1 s
+[00:01:23.183,868] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:01:23.186,737] <inf> max32664: hub in application mode
+[00:01:23.186,767] <inf> ppg_app: REQ-PPG-01: application mode confirmed 83186 ms after boot
+[00:01:23.189,849] <inf> ppg_app: hub firmware 10.1.0
+[00:01:24.333,282] <inf> max32664: BPM algorithm running (mode 1)
+[00:01:24.373,229] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:24.613,800] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:25.615,386] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:26.616,943] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:27.619,262] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:28.621,795] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:29.625,091] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:30.627,624] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:31.631,164] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:32.632,720] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:33.635,040] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:34.637,603] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:35.639,862] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:36.643,402] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:37.644,775] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:38.647,338] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:39.649,658] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:40.651,214] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:41.653,533] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:01:42.474,822] <err> max32664: cmd 00 00: write failed (-116)

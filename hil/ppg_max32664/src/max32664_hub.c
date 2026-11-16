@@ -137,6 +137,18 @@ int max32664_init(void)
 	 * in bootloader mode.
 	 */
 	LOG_INF("HW reset disabled, relying on power-up boot");
+	/*
+	 * If the hub was powered up together with the nRF (e.g. the PPK2
+	 * switching the sensor on resets the DK too), give it the same 1 s the
+	 * SparkFun library waits after reset before the first command.
+	 * Configuring it ~250 ms after power-up left it answering 0xFF
+	 * (HIL_LOG iteration 15).
+	 */
+	int64_t up = k_uptime_get();
+
+	if (up < MAX32664_BOOT_WAIT_MS) {
+		k_msleep((int32_t)(MAX32664_BOOT_WAIT_MS - up));
+	}
 #endif
 
 	err = hub_read(MAX32664_FAM_READ_DEVICE_MODE, 0x00, &mode, 1);
@@ -204,6 +216,35 @@ int max32664_config_bpm(uint8_t mode)
 	}
 	k_msleep(MAX32664_ALGO_SETTLE_MS);
 	LOG_INF("BPM algorithm running (mode %u)", mode);
+	return 0;
+}
+
+int max32664_stop_bpm(void)
+{
+	int err;
+
+	/*
+	 * Low-power: undo config_bpm in reverse order. Turning off the
+	 * MAX30101 stops the LED pulses, which is where most of the sensor's
+	 * current goes. The hub stays in application mode and keeps answering
+	 * I2C, so config_bpm() can start it again without RESET/MFIO.
+	 */
+	err = hub_write_byte(MAX32664_FAM_ENABLE_ALGORITHM, MAX32664_IDX_WHRM_ALGO, 0,
+			     MAX32664_ENABLE_DELAY_MS);
+	if (err) {
+		return err;
+	}
+	err = hub_write_byte(MAX32664_FAM_ENABLE_SENSOR, MAX32664_IDX_MAX30101, 0,
+			     MAX32664_ENABLE_DELAY_MS);
+	if (err) {
+		return err;
+	}
+	err = hub_write_byte(MAX32664_FAM_ENABLE_ALGORITHM, MAX32664_IDX_AGC_ALGO, 0,
+			     MAX32664_ENABLE_DELAY_MS);
+	if (err) {
+		return err;
+	}
+	LOG_INF("sensor + algorithm off");
 	return 0;
 }
 

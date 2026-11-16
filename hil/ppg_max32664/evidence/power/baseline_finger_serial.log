@@ -1,0 +1,48 @@
+[00:00:22.505,706] <err> max32664: cmd 02 00: write failed (-116)
+[00:00:22.505,706] <err> ppg_app: hub init failed (-116), retrying in 1 s
+[00:00:23.505,859] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:23.574,981] <err> max32664: cmd 02 00: write failed (-5)
+[00:00:23.575,012] <err> ppg_app: hub init failed (-5), retrying in 1 s
+[00:00:24.575,134] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:24.578,002] <inf> max32664: hub in application mode
+[00:00:24.578,033] <inf> ppg_app: REQ-PPG-01: application mode confirmed 24578 ms after boot
+[00:00:24.581,054] <inf> ppg_app: hub firmware 10.1.0
+[00:00:25.724,487] <inf> max32664: BPM algorithm running (mode 1)
+[00:00:26.726,715] <inf> ppg_app: finger: no   HR --- (state 1)
+[00:00:27.727,172] <inf> ppg_app: finger: no   HR --- (state 1)
+[00:00:28.728,118] <inf> ppg_app: finger: no   HR --- (state 1)
+[00:00:29.730,133] <inf> ppg_app: finger: no   HR --- (state 1)
+[00:00:30.732,971] <inf> ppg_app: finger: no   HR --- (state 1)
+[00:00:31.737,945] <inf> ppg_app: finger: no   HR --- (state 1)
+[00:00:32.298,431] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:32.739,379] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:33.742,065] <inf> ppg_app: finger: yes  HR 60.0 bpm  conf 97%  SpO2 0.0%
+[00:00:34.747,711] <inf> ppg_app: finger: yes  HR 59.9 bpm  conf 97%  SpO2 0.0%
+[00:00:35.753,479] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:36.754,333] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:37.755,340] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:38.758,148] <inf> ppg_app: finger: yes  HR 59.1 bpm  conf 98%  SpO2 93.2%
+[00:00:39.762,084] <inf> ppg_app: finger: yes  HR 59.1 bpm  conf 97%  SpO2 93.2%
+[00:00:40.765,533] <inf> ppg_app: finger: yes  HR 59.1 bpm  conf 97%  SpO2 93.2%
+[00:00:41.767,181] <inf> ppg_app: finger: yes  HR 59.2 bpm  conf 96%  SpO2 93.2%
+[00:00:42.770,050] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:43.774,291] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:44.776,672] <inf> ppg_app: finger: yes  HR 59.2 bpm  conf 95%  SpO2 93.2%
+[00:00:45.778,228] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:46.782,073] <inf> ppg_app: finger: yes  HR 59.3 bpm  conf 94%  SpO2 93.2%
+[00:00:47.784,118] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:48.788,269] <inf> ppg_app: finger: yes  HR 59.8 bpm  conf 93%  SpO2 0.0%
+[00:00:49.791,107] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:50.795,043] <inf> ppg_app: finger: yes  HR 59.8 bpm  conf 92%  SpO2 0.0%
+[00:00:51.795,318] <inf> ppg_app: finger: yes  HR 59.9 bpm  conf 92%  SpO2 0.0%
+[00:00:52.796,478] <inf> ppg_app: finger: yes  HR 59.9 bpm  conf 92%  SpO2 0.0%
+[00:00:53.796,722] <inf> ppg_app: finger: yes  HR 59.9 bpm  conf 91%  SpO2 0.0%
+[00:00:54.800,903] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:55.802,398] <inf> ppg_app: finger: yes  HR not valid yet (conf 0%)
+[00:00:56.804,779] <inf> ppg_app: finger: yes  HR 60.1 bpm  conf 90%  SpO2 0.0%
+[00:00:57.806,274] <inf> ppg_app: finger: yes  HR 60.1 bpm  conf 90%  SpO2 0.0%
+[00:00:58.808,410] <inf> ppg_app: finger: yes  HR 60.2 bpm  conf 89%  SpO2 0.0%
+[00:00:59.810,882] <inf> ppg_app: finger: yes  HR 60.3 bpm  conf 89%  SpO2 0.0%
+[00:01:00.810,302] <inf> ppg_app: finger: yes  HR 60.5 bpm  conf 90%  SpO2 0.0%
+[00:01:01.813,323] <inf> ppg_app: finger: yes  HR 60.6 bpm  conf 91%  SpO2 0.0%
+[00:01:02.816,650] <inf> ppg_app: finger: yes  HR 60.8 bpm  conf 96%  SpO2 96.7%

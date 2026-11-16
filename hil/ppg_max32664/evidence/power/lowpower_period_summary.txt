@@ -1,0 +1,5 @@
+period_avg_mA=10.19
+on_avg_mA=17.47
+off_avg_mA=7.64
+baseline_finger_avg_mA=20.535
+saving_pct=50.4
