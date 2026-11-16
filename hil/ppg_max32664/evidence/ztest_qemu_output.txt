@@ -1,0 +1,49 @@
+-- west build: running target run
+[0/1] To exit from QEMU enter: 'CTRL+a, x'[QEMU] CPU: cortex-m3
+qemu-system-arm: -mon chardev=con,mode=readline: warning: '-mon' is deprecated, use '-object' with 'monitor-hmp' or 'monitor-qmp' types instead
+qemu-system-arm: warning: nic stellaris_enet.0 has no peer
+*** Booting nRF Connect SDK v3.4.0-99553055607b ***
+*** Using Zephyr OS v4.4.0-bf801e4e3d19 ***
+Running TESTSUITE max32664_proto
+===================================================================
+START - test_low_confidence_not_valid
+ PASS - test_low_confidence_not_valid in 0.001 seconds
+===================================================================
+START - test_no_finger_is_never_valid
+ PASS - test_no_finger_is_never_valid in 0.001 seconds
+===================================================================
+START - test_parse_fields_big_endian
+ PASS - test_parse_fields_big_endian in 0.001 seconds
+===================================================================
+START - test_parse_rejects_bad_args
+ PASS - test_parse_rejects_bad_args in 0.001 seconds
+===================================================================
+START - test_status_strings
+ PASS - test_status_strings in 0.001 seconds
+===================================================================
+START - test_status_to_errno
+ PASS - test_status_to_errno in 0.001 seconds
+===================================================================
+START - test_zero_bpm_not_valid
+ PASS - test_zero_bpm_not_valid in 0.001 seconds
+===================================================================
+TESTSUITE max32664_proto succeeded
+
+------ TESTSUITE SUMMARY START ------
+
+SUITE PASS - 100.00% [max32664_proto]: pass = 7, fail = 0, skip = 0, total = 7 duration = 0.007 seconds
+ - PASS - [max32664_proto.test_low_confidence_not_valid] duration = 0.001 seconds
+ - PASS - [max32664_proto.test_no_finger_is_never_valid] duration = 0.001 seconds
+ - PASS - [max32664_proto.test_parse_fields_big_endian] duration = 0.001 seconds
+ - PASS - [max32664_proto.test_parse_rejects_bad_args] duration = 0.001 seconds
+ - PASS - [max32664_proto.test_status_strings] duration = 0.001 seconds
+ - PASS - [max32664_proto.test_status_to_errno] duration = 0.001 seconds
+ - PASS - [max32664_proto.test_zero_bpm_not_valid] duration = 0.001 seconds
+
+------ TESTSUITE SUMMARY END ------
+
+===================================================================
+PROJECT EXECUTION SUCCESSFUL
+qemu-system-arm: terminating on signal 15 from pid 49096 (<unknown process>)
+ninja: build stopped: interrupted by user.
+FATAL ERROR: command exited with status 130: /opt/nordic/ncs/toolchains/ccc010f809/bin/cmake --build /Users/amandagarbellotto/Desktop/Team08_IOT_Venture/hil/ppg_max32664/build_tests --target run

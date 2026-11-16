@@ -1,59 +1,87 @@
 /*
- * Step 1 of the PPG HIL bring-up: I2C bus check for the MAX32664 hub.
+ * PPG HIL app: MAX32664 heart-rate readout on the nRF7002 DK.
  *
- * Every 100 ms we send the hub's "read device mode" command and read the
- * 2-byte reply. The protocol (from the MAX32664 user guide and SparkFun's
- * Bio Sensor Hub library) is:
- *     write  [family][index]          -> here 0x02 0x00
- *     wait   CMD_DELAY_MS              (hub needs time to process)
- *     read   [status][data...]         -> status 0x00 = success,
- *                                         data 0x00 = application mode
- *
- * With no sensor on the bus the address byte 0x55 is NACKed and Zephyr
- * returns -EIO; that is the expected result for the sensor-less bus test.
+ * 1. Boot / check the hub is in application mode       (REQ-PPG-01)
+ * 2. Log the hub firmware version                      (Step 2)
+ * 3. Start the BPM algorithm                           (configBpm)
+ * 4. Poll every CONFIG_MAX32664_POLL_PERIOD_MS          (REQ-PPG-05)
+ *    and log once per CONFIG_MAX32664_LOG_STATS_EVERY polls, plus on
+ *    every finger on/off change.
  */
 #include <zephyr/kernel.h>
-#include <zephyr/drivers/i2c.h>
 #include <zephyr/logging/log.h>
 
-LOG_MODULE_REGISTER(hil_step1, LOG_LEVEL_INF);
+#include "max32664_hub.h"
 
-#define HUB_ADDR       0x55 /* 7-bit address of the MAX32664 */
-#define FAMILY_DEVMODE 0x02 /* "Device mode" family */
-#define INDEX_READ     0x00 /* read current mode */
-#define CMD_DELAY_MS   6    /* SparkFun library CMD_DELAY */
-#define POLL_MS        100
+LOG_MODULE_REGISTER(ppg_app, LOG_LEVEL_INF);
 
-static const struct device *const i2c = DEVICE_DT_GET(DT_NODELABEL(i2c1));
+static void log_sample(const struct ppg_data *d)
+{
+	if (d->valid) {
+		LOG_INF("finger: yes  HR %u.%u bpm  conf %u%%  SpO2 %u.%u%%",
+			d->heart_rate_x10 / 10, d->heart_rate_x10 % 10, d->confidence,
+			d->spo2_x10 / 10, d->spo2_x10 % 10);
+	} else if (d->finger_detected) {
+		LOG_INF("finger: yes  HR not valid yet (conf %u%%)", d->confidence);
+	} else {
+		LOG_INF("finger: no   HR --- (state %u)", d->algo_state);
+	}
+}
 
 int main(void)
 {
-	if (!device_is_ready(i2c)) {
-		LOG_ERR("i2c1 not ready");
+	struct max32664_version ver;
+	int err;
+
+	err = max32664_init();
+	if (err) {
+		LOG_ERR("hub init failed (%d)", err);
 		return 0;
 	}
-	LOG_INF("Step 1: polling MAX32664 at 0x%02x on i2c1 (P1.02 SDA, P1.03 SCL)",
-		HUB_ADDR);
+	/* k_uptime_get() counts from nRF reset, i.e. from power-up/flash. */
+	LOG_INF("REQ-PPG-01: application mode confirmed %lld ms after boot",
+		k_uptime_get());
 
-	uint32_t n = 0;
+	if (max32664_read_version(&ver) == 0) {
+		LOG_INF("hub firmware %u.%u.%u", ver.major, ver.minor, ver.revision);
+	}
+
+	err = max32664_config_bpm(1);
+	if (err) {
+		LOG_ERR("configBpm failed (%d)", err);
+		return 0;
+	}
+
+	struct ppg_data d = {0};
+	bool last_finger = false;
+	uint32_t polls = 0, errors = 0, empty = 0;
 
 	while (1) {
-		const uint8_t cmd[2] = {FAMILY_DEVMODE, INDEX_READ};
-		uint8_t rsp[2] = {0xff, 0xff};
+		int64_t next = k_uptime_get() + CONFIG_MAX32664_POLL_PERIOD_MS;
 
-		int err = i2c_write(i2c, cmd, sizeof(cmd), HUB_ADDR);
+		err = max32664_read_bpm(&d);
+		if (err == -ENODATA) {
+			empty++;
+		} else if (err) {
+			errors++;
+		} else if (d.finger_detected != last_finger) {
+			last_finger = d.finger_detected;
+			log_sample(&d); /* log state changes immediately */
+		}
 
-		if (err == 0) {
-			k_msleep(CMD_DELAY_MS);
-			err = i2c_read(i2c, rsp, sizeof(rsp), HUB_ADDR);
+		if (++polls % CONFIG_MAX32664_LOG_STATS_EVERY == 0) {
+			log_sample(&d);
+			if (errors) {
+				LOG_WRN("%u errors so far", errors);
+			}
 		}
-		if (err) {
-			LOG_WRN("#%u no response from 0x%02x (err %d)", n, HUB_ADDR, err);
-		} else {
-			LOG_INF("#%u status 0x%02x mode 0x%02x", n, rsp[0], rsp[1]);
+
+		/* Fixed-rate polling: sleep until the next period boundary. */
+		int64_t now = k_uptime_get();
+
+		if (next > now) {
+			k_msleep((int32_t)(next - now));
 		}
-		n++;
-		k_msleep(POLL_MS);
 	}
 	return 0;
 }

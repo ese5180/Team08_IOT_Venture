@@ -1,0 +1,12 @@
+*** Booting nRF Connect SDK v3.4.0-99553055607b ***
+*** Using Zephyr OS v4.4.0-bf801e4e3d19 ***
+[00:00:00.253,479] <inf> max32664: HW reset disabled, relying on power-up boot
+[00:00:00.256,347] <inf> max32664: hub in application mode
+[00:00:00.256,378] <inf> ppg_app: REQ-PPG-01: application mode confirmed 256 ms after boot
+[00:00:00.259,399] <inf> ppg_app: hub firmware 10.1.0
+[00:00:01.402,832] <inf> max32664: BPM algorithm running (mode 1)
+[00:00:02.372,894] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:00:03.373,016] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:00:04.375,396] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:00:05.376,220] <inf> ppg_app: finger: no   HR --- (state 0)
+[00:00:06.376,739] <inf> ppg_app: finger: no   HR --- (state 0)

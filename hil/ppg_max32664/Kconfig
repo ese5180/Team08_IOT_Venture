@@ -1,0 +1,41 @@
+# Application Kconfig for the MAX32664 PPG HIL app.
+mainmenu "PPG MAX32664 HIL"
+
+menu "MAX32664 sensor hub"
+
+config MAX32664_POLL_PERIOD_MS
+	int "Sample polling period (ms)"
+	default 40
+	range 10 10000
+	help
+	  How often the app asks the hub for a new heart-rate sample.
+	  40 ms = 25 Hz (REQ-PPG-05).
+
+config MAX32664_MIN_CONFIDENCE
+	int "Minimum algorithm confidence (%) for a valid BPM"
+	default 50
+	range 0 100
+	help
+	  A reading is only reported as valid when a finger is detected and
+	  the hub's confidence is at least this value.
+
+config MAX32664_HW_RESET
+	bool "Drive RESET/MFIO to boot the hub"
+	help
+	  Use the zephyr,user reset-gpios / mfio-gpios to run the
+	  application-mode boot sequence. Leave off until RESET and MFIO
+	  are physically wired.
+
+config MAX32664_LOG_STATS_EVERY
+	int "Print one summary line every N polls"
+	default 25
+	help
+	  With 40 ms polling, 25 = once per second. Keeps the UART light.
+
+module = MAX32664
+module-str = max32664
+source "subsys/logging/Kconfig.template.log_config"
+
+endmenu
+
+source "Kconfig.zephyr"

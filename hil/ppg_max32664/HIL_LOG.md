@@ -22,6 +22,9 @@ Logic analyzer: Saleae Logic 8 (D10922AE7BA96287), Logic 2 v2.4.48.
 | 5 | 2026-11-16 | 1 (sensor) | Sensor connected (SDA/SCL, powered from the DK at ~1.8 V; team checked the datasheet: 1.7–3.0 V). Voltage check first, still on the bus-test build. | SDA/SCL idle at 1.79 V (sensor pull-ups go to the DK's 1.8 V rail). Safe for the nRF. | PASS (safe to proceed) |
 | 6 | 2026-11-16 | 1 + 2 (sensor) | Normal build: nRF internal pull-ups OFF, sensor pull-ups only. Same `0x02 0x00` read-device-mode poll. | 2 s capture: 19 writes + 18 reads, **0 address NACKs**. Write `55W 02 00` all ACKed; every read `55R 00 00` = status 0x00 (success), mode 0x00 (**application mode**). Write→read delay 6.47 ms (≥ 6 ms command delay). SCL 100.0 kHz. Idle 1.79 V. UART: `status 0x00 mode 0x00` on every poll. | PASS: 0x55 ACKs; hub in application mode. RESET/MFIO are not wired; the hub booted into app mode by itself at power-up, so the RESET-pulse criterion is not tested yet. |
 
+| 7 | 2026-11-16 | 2 + 3 | Driver `max32664_hub.c/.h` (port of SparkFun configBpm/readBpm) + pure parser `max32664_proto.c/.h`; Kconfig poll period 40 ms; HW reset off (RESET/MFIO not wired). | UART: app mode 256 ms after nRF reset (hub already powered), hub firmware **10.1.0**, algorithm started, `finger: no  HR ---` with no finger. | PASS |
+| 8 | 2026-11-16 | 3 (REQ-02, REQ-05) | 60 s Saleae run, no finger. | 8,981 transactions: 4,490 reads, **0 non-zero status bytes**, 0 NACKs. Poll period 40.06 ms mean (39.18–41.05 ms). FIFO: 1 sample per poll (6 polls drained 2). Hub-status data byte reads 0x08 (bit 3 = data ready); bit 0 (sensor comm error) never set. | PASS REQ-PPG-02, REQ-PPG-05 |
+| 9 | 2026-11-16 | 3 (ztest) | `tests/` suite for the parser and status handling on qemu_cortex_m3. | 7/7 tests pass. | PASS |
 Evidence: `evidence/step1_bustest.sal`, `evidence/step1_bustest_i2c.csv` (ASCII radix: `U` = 0x55), `evidence/step1_bustest_scl_analog_10MSps.sal`; with sensor: `evidence/step1_sensor_voltage_check.sal`, `evidence/step1_sensor.sal`, `evidence/step1_sensor_i2c.csv` (hex).
 `evidence/step0_mfio_1khz.sal` is the empty capture from iteration 1 (probe not on P1.10).
 
@@ -36,3 +39,8 @@ The nRF7002 DK I/O rail measures 1.77 V. The SparkFun SEN-15219 pull-ups go to i
 ## Console
 
 The Zephyr console comes out on the **second** VCOM port (`/dev/tty.usbmodem…3`), 115200 baud.
+
+## Corrections
+
+- The Step 1 test firmware waited 6 ms between command and read, and its comment called that the SparkFun `CMD_DELAY`. The library actually uses **2 ms** (`CMD_DELAY 2`; enable commands use 45 ms). 6 ms was simply longer than needed. The driver uses the library values.
+- REQ-PPG-01 is measured from nRF reset. The hub stays powered across an nRF reset, so a true power-up measurement needs a power cycle of the whole setup.

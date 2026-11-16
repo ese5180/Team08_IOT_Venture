@@ -1,0 +1,4 @@
+tests:
+  ppg.max32664.proto:
+    platform_allow: qemu_cortex_m3
+    tags: ppg
