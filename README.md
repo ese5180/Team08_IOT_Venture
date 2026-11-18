@@ -558,3 +558,8 @@ Bladder pressure and pressure applied to the user's calf are distinct quantities
 The next development steps are to integrate the physical pressure sensor and pneumatic actuators, replace simulated pressure with measured feedback, validate the power system, and test fault handling on the assembled prototype.
 
 Optical measurements must also be evaluated at the intended calf location and during compression. Successful finger-based PPG measurements do not establish reliable calf measurements or demonstrate improved recovery.
+
+BOM + Cost Model:
+https://docs.google.com/spreadsheets/d/1qpeifdCgW64IRjV7au1DeEblvHV6KN1lhVHBQNWJcPg/edit?usp=sharing
+https://docs.google.com/spreadsheets/d/163ul-XlbWDOzhd1iqnqvBothbX5ONBhmlMaQUleY14c/edit?usp=sharing
+
