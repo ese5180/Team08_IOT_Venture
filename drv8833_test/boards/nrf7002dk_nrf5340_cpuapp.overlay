@@ -1,0 +1,43 @@
+/*
+ * DRV8833 bench test - nRF7002 DK (nRF5340 app core).
+ *
+ *   P1.13 (D11) -> TXB0104 A1 -> B1 -> DRV8833 AIN1   pump PWM (20 kHz)
+ *   P1.14 (D12) -> TXB0104 A2 -> B2 -> DRV8833 BIN1   valve on/off
+ *   P1.15 (D13) -> TXB0104 A3 -> B3 -> DRV8833 SLEEP  high = driver awake
+ *   P0.04 (A0)  <- DRV8833 NFAULT (open drain, nRF internal pull-up, no shifter)
+ *
+ * pwm1 is used (not pwm0) because pwm0 already owns P1.06 (LED0) on this board.
+ */
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+&pinctrl {
+	pwm1_default: pwm1_default {
+		group1 {
+			psels = <NRF_PSEL(PWM_OUT0, 1, 13)>;
+		};
+	};
+
+	pwm1_sleep: pwm1_sleep {
+		group1 {
+			psels = <NRF_PSEL(PWM_OUT0, 1, 13)>;
+			low-power-enable;
+		};
+	};
+};
+
+&pwm1 {
+	status = "okay";
+	pinctrl-0 = <&pwm1_default>;
+	pinctrl-1 = <&pwm1_sleep>;
+	pinctrl-names = "default", "sleep";
+};
+
+/ {
+	zephyr,user {
+		pwms = <&pwm1 0 PWM_USEC(50) PWM_POLARITY_NORMAL>;
+		pwm-names = "pump";
+		valve-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;
+		motor-enable-gpios = <&gpio1 15 GPIO_ACTIVE_HIGH>;
+		motor-fault-gpios = <&gpio0 4 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+	};
+};
