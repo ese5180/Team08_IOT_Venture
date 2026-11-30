@@ -1,0 +1,20 @@
+/* Calf Wrap app on the XIAO nRF52840 Sense: run from MCUboot slot 0. */
+#include "dts/xiao_mcuboot_partitions.dtsi"
+
+/ {
+	chosen {
+		zephyr,code-partition = &slot0_partition;
+	};
+};
+
+/* Sensors (MPRLS 0x18, PPG 0x55) on D4 = SDA, D5 = SCL. 3.3 V, no level shifter. */
+&i2c1 {
+	status = "okay";
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+};
+
+/ {
+	aliases {
+		sensor-i2c = &i2c1;
+	};
+};

@@ -1,0 +1,45 @@
+/*
+ * XIAO nRF52840 Sense flash layout: MCUboot chain-loaded by the board's stock
+ * Adafruit UF2 bootloader (no debug probe needed).
+ *
+ *   0x00000  MBR (belongs to the UF2 bootloader, left in place)
+ *   0x01000  MCUboot                       20 KB
+ *   0x06000  slot 0: running image        460 KB
+ *   0x79000  slot 1: OTA download         460 KB
+ *   0xec000  settings storage (BLE bonds)  32 KB
+ *   0xf4000  Adafruit UF2 bootloader       48 KB (never touched)
+ *
+ * The Zephyr BLE stack doesn't need the SoftDevice, so MCUboot takes its
+ * place right after the MBR, and the UF2 bootloader starts MCUboot on reset.
+ *
+ * Layout taken from github.com/sperok/xiao-nrf52840-sense-plus (MIT,
+ * Copyright (c) 2026 Spero Koulouras), verified there on NCS v3.4.2.
+ * Included by both the app and MCUboot so they always agree.
+ */
+
+/delete-node/ &code_partition;
+/delete-node/ &storage_partition;
+
+&flash0 {
+	partitions {
+		mcuboot_partition: partition@1000 {
+			label = "mcuboot";
+			reg = <0x00001000 0x00005000>;
+		};
+
+		slot0_partition: partition@6000 {
+			label = "image-0";
+			reg = <0x00006000 0x00073000>;
+		};
+
+		slot1_partition: partition@79000 {
+			label = "image-1";
+			reg = <0x00079000 0x00073000>;
+		};
+
+		storage_partition: partition@ec000 {
+			label = "storage";
+			reg = <0x000ec000 0x00008000>;
+		};
+	};
+};

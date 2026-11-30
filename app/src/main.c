@@ -1,14 +1,16 @@
 /*
- * Smart Calf Recovery Wrap - Wireless Demo (ESE5180 IoT Venture, Team T08-Baremetal)
+ * Smart Calf Recovery Wrap (ESE5180 IoT Venture, Team T08-Baremetal)
  *
  * BLE peripheral exposing a custom "Calf Wrap" GATT service:
  *   - Session Data  (notify) : live pressure / pulse / state, 1 Hz
  *   - Config        (read, write w/ encryption) : target pressure, hold time, cycles
  *   - Command       (write w/ encryption)       : 0x01 = start session, 0x00 = stop
  *
- * Sensor values are SIMULATED for now so the wireless path can be demoed before
- * the MPRLS / MAX30101 drivers are written (TDD section). Swap sim_* for real
- * driver calls later; the BLE packet format stays the same.
+ * The session now drives the REAL pump and valve (pneumatics.c).
+ * Pressure and pulse are still SIMULATED until the MPRLS / MAX32664 are
+ * integrated: swap sim_* for real readings; the BLE packet stays the same.
+ *
+ * Bench shell (USB serial): "cw start", "cw stop", "cw status".
  *
  * Requirement hooks:
  *   SERS-01  config writes are length- and range-checked; bad values rejected
@@ -26,14 +28,17 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/shell/shell.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/uuid.h>
 #include <app_version.h>
+#include "mprls.h"
 
 #include "fleet.h"
+#include "pneumatics.h"
 
 #if defined(CONFIG_MCUBOOT_IMG_MANAGER)
 #include <zephyr/dfu/mcuboot.h>
@@ -57,7 +62,7 @@ static char adv_name[CONFIG_BT_DEVICE_NAME_MAX + 1];
 #define SESSION_MAX_S     (20 * 60) /* absolute session timeout */
 
 #define TICK_MS           1000
-#define INFLATE_RATE      10 /* mmHg per tick (simulated) */
+#define INFLATE_RATE      10 /* mmHg per tick (simulated until the MPRLS is in) */
 #define DEFLATE_RATE      15
 
 /* ------------------------------------------------------------------ */
@@ -92,13 +97,21 @@ struct cw_config {
 	uint8_t cycles;
 } __packed;
 
+/* flags: bit0 session timeout hit, bit1 pressure limit clamp,
+ *        bit2 pump running, bit3 valve closed, bit4 pump/driver fault */
+#define CW_FLAG_TIMEOUT     BIT(0)
+#define CW_FLAG_LIMIT       BIT(1)
+#define CW_FLAG_PUMP_ON     BIT(2)
+#define CW_FLAG_VALVE_SHUT  BIT(3)
+#define CW_FLAG_PNEU_FAULT  BIT(4)
+
 struct cw_data_pkt {
 	uint32_t uptime_ms;
 	uint16_t pressure_cmmhg; /* centi-mmHg, e.g. 3550 = 35.50 mmHg */
 	uint8_t  pulse_bpm;
 	uint8_t  state;          /* enum cw_state */
 	uint8_t  cycle;          /* current cycle, 1-based (0 when idle) */
-	uint8_t  flags;          /* bit0: session timeout hit, bit1: limit clamp */
+	uint8_t  flags;          /* CW_FLAG_* */
 } __packed;
 
 /* ------------------------------------------------------------------ */
@@ -133,7 +146,7 @@ static const struct gpio_dt_spec status_led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), g
 #endif
 
 /* ------------------------------------------------------------------ */
-/* Simulated sensors (replace with MPRLS + MAX30101 drivers later)     */
+/* Simulated sensors (replace with MPRLS + MAX30101 readings)          */
 /* ------------------------------------------------------------------ */
 static uint8_t sim_pulse_bpm(void)
 {
@@ -143,10 +156,43 @@ static uint8_t sim_pulse_bpm(void)
 
 /* ------------------------------------------------------------------ */
 /* Session state machine - runs locally regardless of BLE (SERS-03)    */
+/* Call with state_lock held.                                          */
 /* ------------------------------------------------------------------ */
+static bool session_active(void)
+{
+	return sess.state != CW_IDLE && sess.state != CW_FAULT;
+}
+
+/* Every state change goes through here, so the pump/valve always match
+ * the state: INFLATE = valve closed + pump on, HOLD = valve closed,
+ * DEFLATE = valve open, IDLE/FAULT = everything off (venting). */
+static void set_state(enum cw_state s)
+{
+	if (s == sess.state) {
+		return;
+	}
+	sess.state = s;
+
+	switch (s) {
+	case CW_INFLATE:
+		pneu_inflate();
+		break;
+	case CW_HOLD:
+		pneu_hold();
+		break;
+	case CW_DEFLATE:
+		pneu_vent();
+		break;
+	case CW_IDLE:
+	case CW_FAULT:
+	default:
+		pneu_off();
+		break;
+	}
+}
+
 static void session_start(void)
 {
-	sess.state = CW_INFLATE;
 	sess.cycle = 1;
 	sess.pressure_mmhg = 0;
 	sess.hold_elapsed_s = 0;
@@ -156,28 +202,50 @@ static void session_start(void)
 	LOG_INF("Session start: target=%u mmHg hold=%u s cycles=%u",
 		cfg.target_mmhg, cfg.hold_s, cfg.cycles);
 	fleet_session_started(cfg.target_mmhg);
+	set_state(CW_INFLATE);
 }
 
 static void session_stop(void)
 {
 	/* "Stop" always means vent: go to DEFLATE, never just freeze pressure */
-	if (sess.state != CW_IDLE) {
-		sess.state = CW_DEFLATE;
+	if (session_active()) {
 		sess.cycle = cfg.cycles; /* finish after this deflate */
 		sess.aborted = true;
+		set_state(CW_DEFLATE);
 		LOG_INF("Session stop requested -> venting");
 	}
 }
 
+/* Pump timeout or motor driver fault: pneumatics.c already turned
+ * everything off (valve open), so end the session as failed. */
+static void session_fault(enum pneu_fault f)
+{
+	LOG_ERR("Session aborted: %s",
+		f == PNEU_FAULT_DRIVER ? "motor driver fault" : "pump ran too long");
+	fleet_safety_event(f == PNEU_FAULT_DRIVER ? FLEET_EVT_DRIVER_FAULT
+						  : FLEET_EVT_INFLATE_TIMEOUT);
+	sess.flags |= CW_FLAG_PNEU_FAULT;
+	sess.pressure_mmhg = 0; /* valve open: cuff vents */
+	sess.cycle = 0;
+	set_state(CW_FAULT);
+	fleet_session_ended(false);
+}
+
 static void session_tick(void)
 {
-	if (sess.state == CW_IDLE) {
+	enum pneu_fault f = pneu_take_fault();
+
+	if (f != PNEU_FAULT_NONE && session_active()) {
+		session_fault(f);
+		return;
+	}
+	if (!session_active()) {
 		return;
 	}
 
 	sess.session_elapsed_s += TICK_MS / 1000;
 	if (sess.session_elapsed_s >= SESSION_MAX_S && sess.state != CW_DEFLATE) {
-		sess.flags |= BIT(0);
+		sess.flags |= CW_FLAG_TIMEOUT;
 		LOG_WRN("Session timeout -> venting");
 		fleet_safety_event(FLEET_EVT_SESSION_TIMEOUT);
 		session_stop();
@@ -189,12 +257,12 @@ static void session_tick(void)
 		if (sess.pressure_mmhg >= cfg.target_mmhg) {
 			sess.pressure_mmhg = cfg.target_mmhg;
 			sess.hold_elapsed_s = 0;
-			sess.state = CW_HOLD;
+			set_state(CW_HOLD);
 		}
 		break;
 	case CW_HOLD:
 		if (++sess.hold_elapsed_s >= cfg.hold_s) {
-			sess.state = CW_DEFLATE;
+			set_state(CW_DEFLATE);
 		}
 		break;
 	case CW_DEFLATE:
@@ -203,13 +271,13 @@ static void session_tick(void)
 		if (sess.pressure_mmhg == 0) {
 			fleet_cycle_done();
 			if (sess.cycle >= cfg.cycles) {
-				sess.state = CW_IDLE;
 				sess.cycle = 0;
+				set_state(CW_IDLE);
 				LOG_INF("Session complete");
 				fleet_session_ended(!sess.aborted);
 			} else {
 				sess.cycle++;
-				sess.state = CW_INFLATE;
+				set_state(CW_INFLATE);
 			}
 		}
 		break;
@@ -220,7 +288,7 @@ static void session_tick(void)
 	/* Belt-and-braces hard ceiling (SRS-02) */
 	if (sess.pressure_mmhg > TARGET_MMHG_MAX) {
 		sess.pressure_mmhg = TARGET_MMHG_MAX;
-		sess.flags |= BIT(1);
+		sess.flags |= CW_FLAG_LIMIT;
 		fleet_safety_event(FLEET_EVT_PRESSURE_LIMIT);
 		session_stop();
 	}
@@ -271,7 +339,7 @@ static ssize_t config_write(struct bt_conn *conn, const struct bt_gatt_attr *att
 	}
 
 	k_mutex_lock(&state_lock, K_FOREVER);
-	if (sess.state != CW_IDLE) {
+	if (session_active()) {
 		k_mutex_unlock(&state_lock);
 		LOG_WRN("Rejected config: session running");
 		fleet_safety_event(FLEET_EVT_CONFIG_REJECTED);
@@ -285,19 +353,20 @@ static ssize_t config_write(struct bt_conn *conn, const struct bt_gatt_attr *att
 	return len;
 }
 
-static ssize_t cmd_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
-			 const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+/* Start/stop from BLE or the shell. Returns 0, -EBUSY, -ENODEV or -EINVAL. */
+static int session_command(uint8_t cmd)
 {
-	if (offset != 0 || len != 1) {
-		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
-	}
-
-	uint8_t cmd = *(const uint8_t *)buf;
+	int ret = 0;
 
 	k_mutex_lock(&state_lock, K_FOREVER);
 	switch (cmd) {
 	case 0x01:
-		if (sess.state == CW_IDLE) {
+		if (!pneu_ready()) {
+			LOG_ERR("Start refused: pump/valve not initialised");
+			ret = -ENODEV;
+		} else if (session_active()) {
+			ret = -EBUSY;
+		} else {
 			session_start();
 		}
 		break;
@@ -305,12 +374,26 @@ static ssize_t cmd_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 		session_stop();
 		break;
 	default:
-		k_mutex_unlock(&state_lock);
-		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+		ret = -EINVAL;
+		break;
 	}
 	k_mutex_unlock(&state_lock);
+	return ret;
+}
 
-	return len;
+static ssize_t cmd_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			 const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	if (offset != 0 || len != 1) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+	}
+
+	int ret = session_command(*(const uint8_t *)buf);
+
+	if (ret == -EINVAL || ret == -ENODEV) {
+		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+	}
+	return len; /* -EBUSY (start while running) is ignored, as before */
 }
 
 /* attrs[0] svc, [1] data decl, [2] data value, [3] CCC, ... */
@@ -344,22 +427,24 @@ static void tick_handler(struct k_work *work)
 {
 	struct cw_data_pkt pkt;
 	uint16_t pressure;
-	bool pump_on;
+	bool pump_running;
 
 	k_mutex_lock(&state_lock, K_FOREVER);
 	session_tick();
 	pressure           = sess.pressure_mmhg;
-	pump_on            = (sess.state == CW_INFLATE);
+	pump_running       = pneu_pump_running();
 	pkt.uptime_ms      = sys_cpu_to_le32(k_uptime_get_32());
 	pkt.pressure_cmmhg = sys_cpu_to_le16(pressure * 100);
 	pkt.pulse_bpm      = sim_pulse_bpm();
 	pkt.state          = sess.state;
 	pkt.cycle          = sess.cycle;
-	pkt.flags          = sess.flags;
+	pkt.flags          = sess.flags |
+			     (pump_running ? CW_FLAG_PUMP_ON : 0) |
+			     (pneu_valve_closed() ? CW_FLAG_VALVE_SHUT : 0);
 	k_mutex_unlock(&state_lock);
 
 	/* Fleet management: peak pressure, pulse metric, battery drain */
-	fleet_tick(pressure, pkt.pulse_bpm, pump_on);
+	fleet_tick(pressure, pkt.pulse_bpm, pump_running);
 
 	if (current_conn && notify_enabled) {
 		int err = bt_gatt_notify(current_conn, DATA_ATTR, &pkt, sizeof(pkt));
@@ -371,6 +456,55 @@ static void tick_handler(struct k_work *work)
 
 	k_work_schedule(&tick_work, K_MSEC(TICK_MS));
 }
+
+/* ------------------------------------------------------------------ */
+/* Bench shell: run a session without the phone                        */
+/* ------------------------------------------------------------------ */
+static const char *const state_names[] = {
+	[CW_IDLE] = "IDLE", [CW_INFLATE] = "INFLATE", [CW_HOLD] = "HOLD",
+	[CW_DEFLATE] = "DEFLATE", [CW_FAULT] = "FAULT",
+};
+
+static int cmd_cw_start(const struct shell *sh, size_t argc, char **argv)
+{
+	int ret = session_command(0x01);
+
+	if (ret == -EBUSY) {
+		shell_warn(sh, "session already running");
+	} else if (ret) {
+		shell_error(sh, "start refused (%d)", ret);
+	} else {
+		shell_print(sh, "session started: %u mmHg, hold %u s, %u cycles",
+			    cfg.target_mmhg, cfg.hold_s, cfg.cycles);
+	}
+	return ret;
+}
+
+static int cmd_cw_stop(const struct shell *sh, size_t argc, char **argv)
+{
+	session_command(0x00);
+	shell_print(sh, "stop requested (venting)");
+	return 0;
+}
+
+static int cmd_cw_status(const struct shell *sh, size_t argc, char **argv)
+{
+	k_mutex_lock(&state_lock, K_FOREVER);
+	shell_print(sh, "state %s | cycle %u/%u | %u mmHg (sim) | pump %s | valve %s | t=%u s",
+		    state_names[sess.state], sess.cycle, cfg.cycles, sess.pressure_mmhg,
+		    pneu_pump_running() ? "ON" : "off",
+		    pneu_valve_closed() ? "closed" : "open",
+		    sess.session_elapsed_s);
+	k_mutex_unlock(&state_lock);
+	return 0;
+}
+
+SHELL_STATIC_SUBCMD_SET_CREATE(cw_cmds,
+	SHELL_CMD(start, NULL, "Start a session with the current config", cmd_cw_start),
+	SHELL_CMD(stop, NULL, "Stop and vent", cmd_cw_stop),
+	SHELL_CMD(status, NULL, "Session state", cmd_cw_status),
+	SHELL_SUBCMD_SET_END);
+SHELL_CMD_REGISTER(cw, &cw_cmds, "Calf Wrap session", NULL);
 
 /* ------------------------------------------------------------------ */
 /* Advertising + connection management                                 */
@@ -463,6 +597,17 @@ int main(void)
 		gpio_pin_configure_dt(&status_led, GPIO_OUTPUT_INACTIVE);
 	}
 #endif
+
+	/* Pump + valve: safe state first (pump off, valve venting) */
+	err = pneu_init();
+	if (err) {
+		LOG_ERR("pneu_init failed (%d) - sessions will be refused", err);
+	}
+
+		/* Pressure sensor: zero at boot while the valve is venting */
+	if (mprls_init() == 0) {
+		(void)mprls_zero();
+	}
 
 	/* Fleet management: register the Memfault BLE service callbacks
 	 * (must happen before Bluetooth is enabled) */

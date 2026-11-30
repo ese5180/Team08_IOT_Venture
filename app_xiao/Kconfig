@@ -1,0 +1,3 @@
+# Same application Kconfig as the DK build (Memfault version from VERSION,
+# and any app options added there). app/Kconfig already sources Kconfig.zephyr.
+rsource "../app/Kconfig"

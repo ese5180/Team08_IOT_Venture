@@ -1,0 +1,8 @@
+/* MCUboot on the XIAO: same flash layout as the app, runs from 0x1000. */
+#include "../dts/xiao_mcuboot_partitions.dtsi"
+
+/ {
+	chosen {
+		zephyr,code-partition = &mcuboot_partition;
+	};
+};

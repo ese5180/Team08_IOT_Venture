@@ -194,5 +194,11 @@ void fleet_safety_event(enum fleet_safety_event evt)
 	case FLEET_EVT_CONFIG_REJECTED:
 		MEMFAULT_TRACE_EVENT(config_rejected);
 		break;
+		case FLEET_EVT_DRIVER_FAULT:
+		MEMFAULT_TRACE_EVENT(driver_fault);
+		break;
+	case FLEET_EVT_INFLATE_TIMEOUT:
+		MEMFAULT_TRACE_EVENT(inflate_timeout);
+		break;
 	}
 }

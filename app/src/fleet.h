@@ -14,6 +14,8 @@ enum fleet_safety_event {
 	FLEET_EVT_SESSION_TIMEOUT,
 	FLEET_EVT_PRESSURE_LIMIT,
 	FLEET_EVT_CONFIG_REJECTED,
+	FLEET_EVT_DRIVER_FAULT,    /* DRV8833 nFAULT: overcurrent/overtemp/no motor power */
+	FLEET_EVT_INFLATE_TIMEOUT, /* pump ran too long: leak or disconnected tube */
 };
 
 /* Call once in main(), BEFORE bt_enable(). */

@@ -6,6 +6,9 @@ project(calf_wrap)
 target_sources(app PRIVATE
 	src/main.c
 	src/fleet.c
+	src/pneumatics.c
+	src/mprls.c
+  	src/mprls_proto.c
 )
 
 # Memfault user config: our custom metrics, trace reasons and platform overrides

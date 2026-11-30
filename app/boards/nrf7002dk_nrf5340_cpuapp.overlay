@@ -1,2 +1,61 @@
-/* App image on the nRF7002 DK: use the MCUboot flash layout. */
+/*
+ * Calf Wrap app on the nRF7002 DK (nRF5340 app core).
+ *
+ * Flash layout: MCUboot partitions (FOTA).
+ * Pneumatics (same pins as hil/drv8833_test), through the TXB0104:
+ *   P1.13 (D11) -> A1/B1 -> DRV8833 AIN1   pump PWM (20 kHz)
+ *   P1.14 (D12) -> A2/B2 -> DRV8833 BIN1   valve (on = closed)
+ *   P1.15 (D13) -> A3/B3 -> DRV8833 SLP    driver enable
+ *   P0.04 (A0)  <- DRV8833 FLT (open drain, nRF pull-up, no shifter)
+ */
 #include "nrf7002dk_partitions.dtsi"
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+/* pwm0 owns P1.06 (LED0) on this board; main.c uses LED0 as a plain GPIO,
+ * so keep pwm0 off now that CONFIG_PWM is enabled. The pump uses pwm1. */
+&pwm0 {
+	status = "disabled";
+};
+
+&pinctrl {
+	pwm1_default: pwm1_default {
+		group1 {
+			psels = <NRF_PSEL(PWM_OUT0, 1, 13)>;
+		};
+	};
+
+	pwm1_sleep: pwm1_sleep {
+		group1 {
+			psels = <NRF_PSEL(PWM_OUT0, 1, 13)>;
+			low-power-enable;
+		};
+	};
+};
+
+&pwm1 {
+	status = "okay";
+	pinctrl-0 = <&pwm1_default>;
+	pinctrl-1 = <&pwm1_sleep>;
+	pinctrl-names = "default", "sleep";
+};
+
+/ {
+	zephyr,user {
+		pwms = <&pwm1 0 PWM_USEC(50) PWM_POLARITY_NORMAL>;
+		pwm-names = "pump";
+		valve-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;
+		motor-enable-gpios = <&gpio1 15 GPIO_ACTIVE_HIGH>;
+		motor-fault-gpios = <&gpio0 4 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+	};
+};
+
+&i2c1 {
+	status = "okay";
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+};
+
+/ {
+	aliases {
+		sensor-i2c = &i2c1;
+	};
+};

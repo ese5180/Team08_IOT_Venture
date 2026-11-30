@@ -10,3 +10,6 @@ MEMFAULT_TRACE_REASON_DEFINE(session_timeout)
 MEMFAULT_TRACE_REASON_DEFINE(pressure_limit)
 /* A config write over BLE was out of range or arrived mid-session */
 MEMFAULT_TRACE_REASON_DEFINE(config_rejected)
+
+MEMFAULT_TRACE_REASON_DEFINE(driver_fault)
+MEMFAULT_TRACE_REASON_DEFINE(inflate_timeout)
