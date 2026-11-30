@@ -176,7 +176,9 @@ void fleet_tick(uint16_t pressure_mmhg, uint8_t pulse_bpm, bool pump_on)
 	if (pressure_mmhg > session_peak_mmhg) {
 		session_peak_mmhg = pressure_mmhg;
 	}
-	MEMFAULT_METRIC_SET_UNSIGNED(pulse_bpm, pulse_bpm);
+	if (pulse_bpm) {
+		MEMFAULT_METRIC_SET_UNSIGNED(pulse_bpm, pulse_bpm);
+	}
 	battery_tick(pump_on);
 }
 

@@ -1,4 +1,5 @@
-# Application Kconfig.
+# Application Kconfig (shared by the DK build in app/ and the XIAO build in
+# app_xiao/, which sources this file).
 #
 # Report the firmware version from the VERSION file (e.g. "2.0.0") to Memfault,
 # so the version shown in the cloud matches the MCUboot image version and the
@@ -7,5 +8,42 @@ config MEMFAULT_NCS_FW_VERSION
 	string
 	depends on MEMFAULT_NCS_FW_VERSION_STATIC
 	default "$(APPVERSION)"
+
+menu "PPG heart-rate sensor (MAX32664 + MAX30101)"
+
+config MAX32664_HW_RESET
+	bool "Drive the hub RESET and MFIO pins"
+	help
+	  Needs reset-gpios and mfio-gpios in the board's zephyr,user node.
+	  Off: the hub boots by itself at power-up (how it is wired now).
+
+config MAX32664_POLL_PERIOD_MS
+	int "Hub poll period during a measurement window (ms)"
+	default 100
+
+config MAX32664_MIN_CONFIDENCE
+	int "Minimum algorithm confidence for a valid heart rate (%)"
+	range 0 100
+	default 50
+
+config PPG_MEAS_WINDOW_S
+	int "Length of one measurement window (s)"
+	default 15
+	help
+	  The algorithm needs roughly 5-10 s of finger contact to lock on.
+
+config PPG_MEAS_PERIOD_S
+	int "Measure at least this often (s)"
+	default 60
+	help
+	  Between windows the sensor LEDs and algorithm are off to save power.
+	  A window also starts at the beginning of every session and with
+	  the "ppg measure" shell command.
+
+module = MAX32664
+module-str = MAX32664 hub driver
+source "subsys/logging/Kconfig.template.log_config"
+
+endmenu
 
 source "Kconfig.zephyr"

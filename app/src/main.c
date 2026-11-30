@@ -36,6 +36,8 @@
 #include <zephyr/bluetooth/uuid.h>
 #include <app_version.h>
 #include "mprls.h"
+#include "ppg_task.h"
+#include <zephyr/drivers/hwinfo.h>
 
 #include "fleet.h"
 #include "pneumatics.h"
@@ -62,7 +64,7 @@ static char adv_name[CONFIG_BT_DEVICE_NAME_MAX + 1];
 #define SESSION_MAX_S     (20 * 60) /* absolute session timeout */
 
 #define TICK_MS           1000
-#define INFLATE_RATE      10 /* mmHg per tick (simulated until the MPRLS is in) */
+#define INFLATE_RATE      6 /* mmHg per tick (simulated until the MPRLS is in) */
 #define DEFLATE_RATE      15
 
 /* ------------------------------------------------------------------ */
@@ -148,10 +150,10 @@ static const struct gpio_dt_spec status_led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), g
 /* ------------------------------------------------------------------ */
 /* Simulated sensors (replace with MPRLS + MAX30101 readings)          */
 /* ------------------------------------------------------------------ */
-static uint8_t sim_pulse_bpm(void)
+static uint8_t pulse_bpm(void)
 {
-	/* 62-67 bpm wobble so the phone shows a changing value */
-	return 62 + (k_uptime_get_32() / 1000) % 6;
+	/* Newest valid PPG heart rate, 0 = no reading yet */
+	return ppg_latest_bpm(PPG_FRESH_MS);
 }
 
 /* ------------------------------------------------------------------ */
@@ -202,6 +204,7 @@ static void session_start(void)
 	LOG_INF("Session start: target=%u mmHg hold=%u s cycles=%u",
 		cfg.target_mmhg, cfg.hold_s, cfg.cycles);
 	fleet_session_started(cfg.target_mmhg);
+	ppg_request_window();
 	set_state(CW_INFLATE);
 }
 
@@ -435,7 +438,7 @@ static void tick_handler(struct k_work *work)
 	pump_running       = pneu_pump_running();
 	pkt.uptime_ms      = sys_cpu_to_le32(k_uptime_get_32());
 	pkt.pressure_cmmhg = sys_cpu_to_le16(pressure * 100);
-	pkt.pulse_bpm      = sim_pulse_bpm();
+	pkt.pulse_bpm      = pulse_bpm();
 	pkt.state          = sess.state;
 	pkt.cycle          = sess.cycle;
 	pkt.flags          = sess.flags |
@@ -584,6 +587,28 @@ BT_CONN_CB_DEFINE(conn_callbacks) = {
 	.security_changed = security_changed,
 };
 
+
+/* Short per-board ID for the BLE name: last 2 bytes of the chip's hardware
+ * ID as 4 hex digits (e.g. "A3F2"). Same ID Memfault uses for the device,
+ * so the phone list and the Memfault fleet can be matched up. */
+static void make_short_id(char *out, size_t len)
+{
+	uint8_t id[16];
+	ssize_t n = hwinfo_get_device_id(id, sizeof(id));
+
+	if (n >= 2) {
+		snprintf(out, len, "%02X%02X", id[n - 2], id[n - 1]);
+
+		char full[2 * sizeof(id) + 1];
+
+		for (ssize_t i = 0; i < n; i++) {
+			snprintf(&full[2 * i], 3, "%02X", id[i]);
+		}
+		LOG_INF("Device ID %s (short %s)", full, out);
+	} else {
+		snprintf(out, len, "0000");
+	}
+}
 /* ------------------------------------------------------------------ */
 
 int main(void)
@@ -625,7 +650,10 @@ int main(void)
 	/* Load stored bonds so paired phones reconnect without re-pairing */
 	settings_load();
 
-	snprintf(adv_name, sizeof(adv_name), "CalfWrap-v%s", APP_VERSION_STRING);
+	char short_id[5];
+
+	make_short_id(short_id, sizeof(short_id));
+	snprintf(adv_name, sizeof(adv_name), "CalfWrap-%s-v%s", short_id, APP_VERSION_STRING);
 	ad[1].data_len = strlen(adv_name);
 	bt_set_name(adv_name);
 
