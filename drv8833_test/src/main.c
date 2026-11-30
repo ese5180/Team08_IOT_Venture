@@ -119,10 +119,20 @@ static void pump_timeout_handler(struct k_work *work)
 	k_mutex_unlock(&lock);
 }
 
+/* A real NFAULT stays low; a glitch doesn't. Re-check 2 ms later and only
+ * stop if it's still active and the driver is actually awake. */
+static void fault_check_handler(struct k_work *work)
+{
+	if (gpio_pin_get_dt(&fault) > 0 && driver_awake) {
+		LOG_ERR("NFAULT active (overcurrent or overtemperature)");
+		k_work_submit(&stop_work);
+	}
+}
+static K_WORK_DELAYABLE_DEFINE(fault_check, fault_check_handler);
+
 static void fault_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
 {
-	LOG_ERR("NFAULT active (overcurrent or overtemperature)");
-	k_work_submit(&stop_work);
+	k_work_reschedule(&fault_check, K_MSEC(2));
 }
 
 static void button_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
