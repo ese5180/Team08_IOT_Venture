@@ -563,3 +563,129 @@ BOM + Cost Model:
 https://docs.google.com/spreadsheets/d/1qpeifdCgW64IRjV7au1DeEblvHV6KN1lhVHBQNWJcPg/edit?usp=sharing
 https://docs.google.com/spreadsheets/d/163ul-XlbWDOzhd1iqnqvBothbX5ONBhmlMaQUleY14c/edit?usp=sharing
 
+
+## MVP Demo
+
+### System diagram
+
+```mermaid
+flowchart LR
+  PPG["SparkFun SEN-15219 PPG<br/>MAX30101 + MAX32664"] -->|I2C 0x55| MCU
+  PRS["MPRLS pressure sensor"] -->|I2C 0x18| MCU
+  MCU["XIAO nRF52840 Sense<br/>state machine + safety limits<br/>Memfault SDK · MCUboot"] -->|PWM pump, GPIO valve,<br/>enable, nFAULT| DRV["DRV8833 motor driver"]
+  DRV --> PUMP["Air pump"] -->|air| BLAD["Bladder"]
+  DRV --> VALVE["Release valve"]
+  BLAD --> VALVE
+  BLAD --> RELIEF["Mechanical relief valve (~1 psi)"]
+  MCU <-->|BLE| PHONE["Phone: nRF Connect Device Manager"]
+  PHONE <-->|HTTPS| CLOUD["nRF Cloud (Memfault)"]
+```
+
+### 1. Wireless protocol
+
+- **BLE.** The phone is the user's interface and the internet gateway. It needs no network credentials or infrastructure, and draws far less power than Wi-Fi. The XIAO has no Wi-Fi anyway.
+- The device is a BLE peripheral. It advertises as `CalfWrap-<ID>-v<version>` and allows 1 connection at a time.
+- **GATT services:**
+
+| Service | Use |
+|---|---|
+| Calf Wrap (custom) | **Session Data:** notify, 1 Hz<br>**Config:** read/write (target mmHg, hold s, cycles)<br>**Command:** `0x01` start, `0x00` stop |
+| MCUmgr SMP | Firmware updates (FOTA) |
+| Memfault Diagnostic Service (MDS) | Phone forwards Memfault data to nRF Cloud |
+| Battery Service (BAS) | Battery level |
+
+### 2. Security
+
+| Requirement | Implementation |
+|---|---|
+| SERS-01: reject bad input | Config writes are checked for length and range (10–45 mmHg, 5–60 s, 1–20 cycles). Config is rejected while a session runs, and logged as a `config_rejected` event |
+| SERS-02: authorized, encrypted control | Config and Command characteristics need an encrypted link (`BT_GATT_PERM_WRITE_ENCRYPT`). Pairing and bonding use `CONFIG_BT_SMP`, with up to 4 bonds stored in flash |
+| SERS-03 / SERS-07: safe without the phone | The session state machine and safety limits run locally. A disconnect never increases compression or restarts a session |
+| SERS-04: authentic firmware | MCUboot checks a SHA-256 hash and an ECDSA-P256 signature, using **our own key** (`calfwrap_signing_key.pem`, git-ignored) |
+| SERS-06: restricted data | MDS only releases Memfault data over an encrypted link (security level ≥ 2) |
+| Physical safety | 45 mmHg firmware ceiling, 20-min session limit, 8 s maximum pump run time, DRV8833 nFAULT handling, safe state (pump off, valve venting) at boot, mechanical relief valve at about 1 psi |
+
+**Open items:**
+- The SMP update service is open (`CONFIG_MCUMGR_TRANSPORT_BT_PERM_RW`), because iOS couldn't reach it with encryption required. The signature check still blocks bad images.
+- SERS-05 (updates only when vented) isn't enforced yet.
+- Session Data notifications aren't encryption-gated.
+
+### 3. Bootloading + OTA
+
+**XIAO memory map (1 MB internal flash):**
+
+| Address | Size | Contents |
+|---|---|---|
+| `0x00000` | 4 KB | MBR (part of the UF2 bootloader) |
+| `0x01000` | 20 KB | MCUboot (~16.5 KB) |
+| `0x06000` | 460 KB | Slot 0: running image |
+| `0x79000` | 460 KB | Slot 1: OTA download |
+| `0xEC000` | 32 KB | Settings (BLE bonds) |
+| `0xF4000` | 48 KB | Adafruit UF2 bootloader (never touched) |
+
+**DK:** MCUboot 64 KB and slot 0 (928 KB) in internal flash. Slot 1 (928 KB) is on the external 8 MB mx25r64 SPI flash.
+
+**Boot chain (XIAO):** UF2 bootloader → MCUboot → app. The first flash is `usb-upgrade.uf2` (MCUboot plus the signed app).
+
+**OTA flow:**
+1. Build a signed `dfu_application.zip`.
+2. Device Manager uploads it over SMP into slot 1, while the old app keeps running.
+3. The image is marked "test", and the board resets.
+4. MCUboot checks the hash and signature, then swaps the slots (swap-using-move).
+5. The new app confirms itself after Bluetooth starts.
+
+**Failsafes:**
+- Wrong key or unsigned image → rejected.
+- Corrupted download → hash fails, image rejected.
+- Interrupted upload → never marked "test".
+- Signed but faulty image → not confirmed, so it reverts on the next reset.
+- Power loss mid-swap → the swap resumes on the next boot.
+- UF2 recovery: double-tap reset.
+
+### 4. Closed-loop AI development
+
+PPG sensor driver (SparkFun SEN-15219) loop: **write → build → flash → measure → commit or revert.** Verification used real instruments:
+- Saleae (I2C decode)
+- PPK2 (current)
+- Serial logs
+- ztest in QEMU
+
+| Req | Result |
+|---|---|
+| REQ-PPG-01: app mode ≤ 1.5 s | 256 ms |
+| REQ-PPG-02: no I2C errors in 60 s | 4,490 reads, 0 errors |
+| REQ-PPG-03: valid BPM ≤ 10 s | 6.9 s, 57–60 BPM (watch: 58–60) |
+| REQ-PPG-04: no finger → no BPM | Pass |
+| REQ-PPG-05: configurable poll period | 40.06 ms mean |
+
+- **Low-power feature:** duty-cycled measurement windows, with before/after current measured on the PPK2.
+- **Failures fixed during the loop:** 1.8 V I/O on the DK, sensor rail dropping below 1.7 V with the PPK2 in series, the DK dropping off USB, and corrupted PPK2 data.
+- Full log: `hil/ppg_max32664/HIL_LOG.md`.
+
+### 5. Fleet management (Memfault / nRF Cloud)
+
+- **Device ID:** taken from the chip's hardware ID, so each board is a separate device.
+- **Version:** read from the `VERSION` file, and matches the MCUboot image version.
+- **OTA:** Device Manager's "Check for Updates" works through the Memfault MCUmgr group.
+- **Coredumps:** collected by the Memfault SDK and decoded with `zephyr.elf`.
+- **Reboot reasons:** FOTA resets are tagged as "Firmware Update".
+- **Metrics:** Zephyr defaults, Bluetooth, battery SoC, `sessions_completed`, `therapy_time_ms`, `pulse_bpm`, `safety_events`.
+- **Per-session metrics:** `target_mmhg`, `peak_mmhg`, `cycles_done`, `completed`.
+- **Trace events:** `session_timeout`, `pressure_limit`, `config_rejected`, `driver_fault`, `inflate_timeout`.
+
+### 6. Data collection and transmission
+
+| Data | How often | Path | Why |
+|---|---|---|---|
+| Pressure, pulse, state, cycle, flags | 1 Hz | BLE notify to phone | Live session view |
+| Pulse (PPG) | 30 s window, at least every 60 s | BLE + Memfault metric | Body response; duty-cycled to save power |
+| Heartbeat metrics | Every 15 min | MDS → phone → HTTPS → nRF Cloud | Device health, battery, usage |
+| Session metrics | End of each session | Same | Therapy record per session |
+| Trace events, coredumps, reboot reasons | When they happen | Same | Safety and debugging |
+
+Data is buffered on the device (4 KB of event storage) until a paired phone connects.
+
+**Simulated for now:**
+- Session pressure: the MPRLS driver works, but its readings aren't used in the control loop yet.
+- Battery SoC: the DK runs on USB power.
+
