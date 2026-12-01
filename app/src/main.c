@@ -6,9 +6,21 @@
  *   - Config        (read, write w/ encryption) : target pressure, hold time, cycles
  *   - Command       (write w/ encryption)       : 0x01 = start session, 0x00 = stop
  *
- * The session now drives the REAL pump and valve (pneumatics.c).
- * Pressure and pulse are still SIMULATED until the MPRLS / MAX32664 are
- * integrated: swap sim_* for real readings; the BLE packet stays the same.
+ * Closed-loop session on REAL hardware: pump + valve (pneumatics.c), cuff
+ * pressure from the MPRLS (mprls.c), heart rate from the MAX32664 (ppg_task.c).
+ *
+ * One cycle, like an intermittent pneumatic compression device:
+ *   INFLATE  pump until the cuff reaches the target (checked every 50 ms)
+ *   HOLD     pump off, valve shut; top up if it sags TOPUP_MMHG below target
+ *   DEFLATE  valve open; at least DEFLATE_MIN_S of rest, done once the cuff
+ *            is below VENT_DONE_MMHG (or after DEFLATE_MAX_S)
+ * Safety: OVERPRESSURE_MMHG vents at once, a lost sensor vents, the pump
+ * run limit (pneumatics.c) vents, and the valve vents whenever unpowered.
+ *
+ * Heart rate is best-effort: a PPG window starts at every HOLD (pump off,
+ * so no vibration), valid readings are collected into per-session stats
+ * (logged at the end, shown in "cw status", sent over BLE). Nothing in the
+ * session waits for or depends on the PPG.
  *
  * Bench shell (USB serial): "cw start", "cw stop", "cw status".
  *
@@ -16,13 +28,14 @@
  *   SERS-01  config writes are length- and range-checked; bad values rejected
  *   SERS-02  config/command writes require an encrypted (paired) link
  *   SERS-03  session + safety limits run locally; a BLE disconnect never stops them
- *   SRS-02   hard pressure/time limits enforced in firmware (below the ~1 psi relief valve)
+ *   SRS-02   hard pressure/time limits enforced in firmware from the real cuff pressure
  *
  * Fleet management (3.6): session/safety/pulse data is reported to Memfault
  * through fleet.c (fleet_* calls below). See fleet.c for details.
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -52,8 +65,7 @@ LOG_MODULE_REGISTER(calf_wrap, LOG_LEVEL_INF);
 static char adv_name[CONFIG_BT_DEVICE_NAME_MAX + 1];
 
 /* ------------------------------------------------------------------ */
-/* Safety limits (SRS-02). 1 psi ~= 51.7 mmHg, so the firmware ceiling */
-/* sits below the mechanical relief valve's ~1 psi crack pressure.     */
+/* Safety limits (SRS-02), all from the real MPRLS cuff pressure.     */
 /* ------------------------------------------------------------------ */
 #define TARGET_MMHG_MIN   10
 #define TARGET_MMHG_MAX   45
@@ -64,8 +76,22 @@ static char adv_name[CONFIG_BT_DEVICE_NAME_MAX + 1];
 #define SESSION_MAX_S     (20 * 60) /* absolute session timeout */
 
 #define TICK_MS           1000
-#define INFLATE_RATE      6 /* mmHg per tick (simulated until the MPRLS is in) */
-#define DEFLATE_RATE      15
+
+/* Closed-loop pressure control (all mmHg above room pressure) */
+#define GUARD_MS          50  /* fast pressure check while a session runs */
+#define TARGET_CONFIRM    2   /* consecutive fast readings >= target to stop the pump */
+#define TOPUP_MMHG        3   /* HOLD: top up when pressure < target - this */
+#define OVERPRESSURE_MMHG 60  /* any time: vent immediately + safety event */
+#define VENT_DONE_MMHG    3   /* DEFLATE: cuff counts as empty below this */
+#define DEFLATE_MIN_S     5   /* rest between squeezes (refill + pump cools) */
+#define DEFLATE_MAX_S     15  /* stop waiting for the cuff to empty after this */
+#define SENSOR_FAIL_MAX   10  /* consecutive failed reads (0.5 s) -> vent */
+#define REZERO_MAX_MMHG   2   /* only re-zero at start if the cuff reads ~empty */
+
+/* Heart rate (best-effort, never blocks a session) */
+#define PULSE_LIVE_MS     1500  /* reading counts as "live" if newer than this */
+#define PULSE_MIN_BPM     30    /* ignore implausible readings for the stats */
+#define PULSE_MAX_BPM     220
 
 /* ------------------------------------------------------------------ */
 /* UUIDs: 7f1a000X-8c3e-4b5a-9e21-0c5a1f0b2e01                         */
@@ -100,12 +126,14 @@ struct cw_config {
 } __packed;
 
 /* flags: bit0 session timeout hit, bit1 pressure limit clamp,
- *        bit2 pump running, bit3 valve closed, bit4 pump/driver fault */
+ *        bit2 pump running, bit3 valve closed, bit4 pump/driver fault,
+ *        bit5 pulse reading is live (not an older carried-over value) */
 #define CW_FLAG_TIMEOUT     BIT(0)
 #define CW_FLAG_LIMIT       BIT(1)
 #define CW_FLAG_PUMP_ON     BIT(2)
 #define CW_FLAG_VALVE_SHUT  BIT(3)
 #define CW_FLAG_PNEU_FAULT  BIT(4)
+#define CW_FLAG_PULSE_FRESH BIT(5) /* pulse_bpm is from the last PULSE_LIVE_MS */
 
 struct cw_data_pkt {
 	uint32_t uptime_ms;
@@ -130,12 +158,27 @@ static struct cw_config cfg = {
 static struct {
 	enum cw_state state;
 	uint8_t cycle;
-	uint16_t pressure_mmhg;
+	uint16_t pressure_mmhg;  /* real cuff pressure, whole mmHg (>= 0) */
+	int32_t  pressure_cmmhg; /* same, in 1/100 mmHg (may read slightly < 0) */
 	uint16_t hold_elapsed_s;
+	uint16_t deflate_elapsed_s;
+	uint8_t  topups;         /* pump top-ups in the current hold */
+	uint8_t  above_target;   /* consecutive fast readings >= target */
+	uint8_t  sensor_fails;   /* consecutive failed pressure reads */
 	uint32_t session_elapsed_s;
 	uint8_t flags;
 	bool aborted;            /* stopped early (user stop, timeout, limit) */
 } sess;
+
+/* Heart-rate stats for the current/last session (one sample per second
+ * while the PPG has a live, valid reading). Call with state_lock held. */
+static struct {
+	uint16_t n;          /* number of 1 s samples */
+	uint32_t sum_x10;    /* sum of BPM*10 */
+	uint16_t min_x10;
+	uint16_t max_x10;
+	uint8_t  last_bpm;   /* newest live reading (0 = none) */
+} pulse;
 
 static bool notify_enabled;
 static struct bt_conn *current_conn;
@@ -148,12 +191,71 @@ static const struct gpio_dt_spec status_led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), g
 #endif
 
 /* ------------------------------------------------------------------ */
-/* Simulated sensors (replace with MPRLS + MAX30101 readings)          */
+/* Sensors                                                              */
 /* ------------------------------------------------------------------ */
 static uint8_t pulse_bpm(void)
 {
 	/* Newest valid PPG heart rate, 0 = no reading yet */
 	return ppg_latest_bpm(PPG_FRESH_MS);
+}
+
+static void pulse_stats_reset(void)
+{
+	memset(&pulse, 0, sizeof(pulse));
+}
+
+/* Once per second during a session: add the PPG reading to the stats if it
+ * is live and plausible. No reading = nothing happens. */
+static void pulse_sample_locked(void)
+{
+	struct ppg_data d;
+
+	pulse.last_bpm = 0;
+	if (!ppg_get_latest(&d, PULSE_LIVE_MS)) {
+		return;
+	}
+	uint16_t x10 = d.heart_rate_x10;
+
+	if (x10 < PULSE_MIN_BPM * 10 || x10 > PULSE_MAX_BPM * 10) {
+		return;
+	}
+	pulse.last_bpm = (uint8_t)((x10 + 5) / 10);
+	if (pulse.n == 0 || x10 < pulse.min_x10) {
+		pulse.min_x10 = x10;
+	}
+	if (x10 > pulse.max_x10) {
+		pulse.max_x10 = x10;
+	}
+	pulse.sum_x10 += x10;
+	pulse.n++;
+}
+
+static void pulse_log_summary(void)
+{
+	if (pulse.n == 0) {
+		LOG_INF("Session pulse: no valid PPG readings this session");
+		return;
+	}
+	uint32_t avg = pulse.sum_x10 / pulse.n;
+
+	LOG_INF("Session pulse: avg %u.%u bpm, min %u.%u, max %u.%u (%u s of readings)",
+		avg / 10, avg % 10, pulse.min_x10 / 10, pulse.min_x10 % 10,
+		pulse.max_x10 / 10, pulse.max_x10 % 10, pulse.n);
+}
+
+/* Read the cuff pressure into sess. Call with state_lock held.
+ * Returns 0 or a negative errno (sess keeps the last good value). */
+static int read_pressure_locked(void)
+{
+	int32_t c;
+	int err = mprls_read_gauge_cmmhg(&c);
+
+	if (err) {
+		return err;
+	}
+	sess.pressure_cmmhg = c;
+	sess.pressure_mmhg = (c <= 0) ? 0 : (uint16_t)MIN((c + 50) / 100, UINT16_MAX);
+	return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -183,6 +285,7 @@ static void set_state(enum cw_state s)
 		pneu_hold();
 		break;
 	case CW_DEFLATE:
+		sess.deflate_elapsed_s = 0;
 		pneu_vent();
 		break;
 	case CW_IDLE:
@@ -193,19 +296,94 @@ static void set_state(enum cw_state s)
 	}
 }
 
+static void session_stop(void);
+
+/* ------------------------------------------------------------------ */
+/* Fast pressure guard: every GUARD_MS while a session is active.       */
+/* The pump adds ~15-20 mmHg/s to a wrapped cuff, so a 1 s check could  */
+/* overshoot the target by that much; 50 ms keeps it to ~1 mmHg.        */
+/* ------------------------------------------------------------------ */
+static void guard_handler(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(guard_work, guard_handler);
+
+static void guard_handler(struct k_work *work)
+{
+	bool again;
+
+	k_mutex_lock(&state_lock, K_FOREVER);
+	if (!session_active()) {
+		k_mutex_unlock(&state_lock);
+		return;
+	}
+
+	if (read_pressure_locked() != 0) {
+		if (++sess.sensor_fails >= SENSOR_FAIL_MAX && sess.state != CW_DEFLATE) {
+			LOG_ERR("Pressure sensor not answering -> venting");
+			session_stop();
+		}
+	} else {
+		uint16_t p = sess.pressure_mmhg;
+
+		sess.sensor_fails = 0;
+
+		if (p >= OVERPRESSURE_MMHG && sess.state != CW_DEFLATE) {
+			LOG_ERR("OVERPRESSURE %u mmHg (limit %u) -> venting", p, OVERPRESSURE_MMHG);
+			sess.flags |= CW_FLAG_LIMIT;
+			fleet_safety_event(FLEET_EVT_PRESSURE_LIMIT);
+			session_stop();
+		} else if (sess.state == CW_INFLATE) {
+			/* Stop pumping once the target is reached (2 readings in a row,
+			 * so one spike from the pump's air flow doesn't end it early) */
+			sess.above_target = (p >= cfg.target_mmhg) ? sess.above_target + 1 : 0;
+			if (sess.above_target >= TARGET_CONFIRM) {
+				LOG_INF("Cycle %u: target reached (%u mmHg), holding %u s",
+					sess.cycle, p, cfg.hold_s);
+				sess.hold_elapsed_s = 0;
+				sess.topups = 0;
+				set_state(CW_HOLD);
+				/* Pump is off now: best moment for a heart-rate reading */
+				ppg_request_window();
+			}
+		} else if (sess.state == CW_HOLD && pneu_pump_running() &&
+			   p >= cfg.target_mmhg) {
+			pneu_hold(); /* top-up done: pump off, valve stays shut */
+		}
+	}
+
+	again = session_active();
+	k_mutex_unlock(&state_lock);
+
+	if (again) {
+		k_work_reschedule(&guard_work, K_MSEC(GUARD_MS));
+	}
+}
+
 static void session_start(void)
 {
 	sess.cycle = 1;
-	sess.pressure_mmhg = 0;
 	sess.hold_elapsed_s = 0;
+	sess.deflate_elapsed_s = 0;
 	sess.session_elapsed_s = 0;
+	sess.topups = 0;
+	sess.above_target = 0;
+	sess.sensor_fails = 0;
 	sess.flags = 0;
 	sess.aborted = false;
-	LOG_INF("Session start: target=%u mmHg hold=%u s cycles=%u",
-		cfg.target_mmhg, cfg.hold_s, cfg.cycles);
+
+	/* Re-zero against room pressure (the valve vents while idle), but only
+	 * if the cuff already reads ~empty: zeroing on a still-full cuff would
+	 * make every later reading too low and over-inflate. */
+	if (read_pressure_locked() == 0 && sess.pressure_mmhg <= REZERO_MAX_MMHG) {
+		(void)mprls_zero();
+		(void)read_pressure_locked();
+	}
+
+	LOG_INF("Session start: target=%u mmHg hold=%u s cycles=%u (cuff at %u mmHg)",
+		cfg.target_mmhg, cfg.hold_s, cfg.cycles, sess.pressure_mmhg);
 	fleet_session_started(cfg.target_mmhg);
-	ppg_request_window();
+	pulse_stats_reset();
 	set_state(CW_INFLATE);
+	k_work_reschedule(&guard_work, K_MSEC(GUARD_MS));
 }
 
 static void session_stop(void)
@@ -228,10 +406,10 @@ static void session_fault(enum pneu_fault f)
 	fleet_safety_event(f == PNEU_FAULT_DRIVER ? FLEET_EVT_DRIVER_FAULT
 						  : FLEET_EVT_INFLATE_TIMEOUT);
 	sess.flags |= CW_FLAG_PNEU_FAULT;
-	sess.pressure_mmhg = 0; /* valve open: cuff vents */
-	sess.cycle = 0;
+	sess.cycle = 0; /* valve is open: the cuff vents by itself */
 	set_state(CW_FAULT);
 	fleet_session_ended(false);
+	pulse_log_summary();
 }
 
 static void session_tick(void)
@@ -243,10 +421,13 @@ static void session_tick(void)
 		return;
 	}
 	if (!session_active()) {
+		/* Idle: keep the reading fresh for the phone / cw status */
+		(void)read_pressure_locked();
 		return;
 	}
 
 	sess.session_elapsed_s += TICK_MS / 1000;
+	pulse_sample_locked();
 	if (sess.session_elapsed_s >= SESSION_MAX_S && sess.state != CW_DEFLATE) {
 		sess.flags |= CW_FLAG_TIMEOUT;
 		LOG_WRN("Session timeout -> venting");
@@ -254,46 +435,47 @@ static void session_tick(void)
 		session_stop();
 	}
 
+	/* INFLATE and the over-pressure check are handled by guard_handler */
 	switch (sess.state) {
-	case CW_INFLATE:
-		sess.pressure_mmhg += INFLATE_RATE;
-		if (sess.pressure_mmhg >= cfg.target_mmhg) {
-			sess.pressure_mmhg = cfg.target_mmhg;
-			sess.hold_elapsed_s = 0;
-			set_state(CW_HOLD);
-		}
-		break;
 	case CW_HOLD:
 		if (++sess.hold_elapsed_s >= cfg.hold_s) {
+			LOG_INF("Cycle %u: hold done at %u mmHg (%u top-ups) -> venting",
+				sess.cycle, sess.pressure_mmhg, sess.topups);
 			set_state(CW_DEFLATE);
+		} else if (!pneu_pump_running() &&
+			   sess.pressure_mmhg + TOPUP_MMHG <= cfg.target_mmhg) {
+			sess.topups++;
+			LOG_INF("Top-up: %u mmHg < %u - %u", sess.pressure_mmhg,
+				cfg.target_mmhg, TOPUP_MMHG);
+			pneu_inflate(); /* guard_handler stops it at the target */
 		}
 		break;
 	case CW_DEFLATE:
-		sess.pressure_mmhg = (sess.pressure_mmhg > DEFLATE_RATE) ?
-				     sess.pressure_mmhg - DEFLATE_RATE : 0;
-		if (sess.pressure_mmhg == 0) {
+		sess.deflate_elapsed_s++;
+		if ((sess.deflate_elapsed_s >= DEFLATE_MIN_S &&
+		     sess.pressure_mmhg <= VENT_DONE_MMHG) ||
+		    sess.deflate_elapsed_s >= DEFLATE_MAX_S) {
+			if (sess.pressure_mmhg > VENT_DONE_MMHG) {
+				LOG_WRN("Cuff still at %u mmHg after %u s venting - "
+					"check the valve exhaust", sess.pressure_mmhg,
+					sess.deflate_elapsed_s);
+			}
 			fleet_cycle_done();
 			if (sess.cycle >= cfg.cycles) {
 				sess.cycle = 0;
 				set_state(CW_IDLE);
 				LOG_INF("Session complete");
 				fleet_session_ended(!sess.aborted);
+				pulse_log_summary();
 			} else {
 				sess.cycle++;
+				sess.above_target = 0;
 				set_state(CW_INFLATE);
 			}
 		}
 		break;
 	default:
 		break;
-	}
-
-	/* Belt-and-braces hard ceiling (SRS-02) */
-	if (sess.pressure_mmhg > TARGET_MMHG_MAX) {
-		sess.pressure_mmhg = TARGET_MMHG_MAX;
-		sess.flags |= CW_FLAG_LIMIT;
-		fleet_safety_event(FLEET_EVT_PRESSURE_LIMIT);
-		session_stop();
 	}
 }
 
@@ -367,6 +549,10 @@ static int session_command(uint8_t cmd)
 		if (!pneu_ready()) {
 			LOG_ERR("Start refused: pump/valve not initialised");
 			ret = -ENODEV;
+		} else if (!mprls_ready() || !mprls_is_zeroed()) {
+			/* No pressure feedback = no safe way to inflate */
+			LOG_ERR("Start refused: pressure sensor not ready");
+			ret = -ENODEV;
 		} else if (session_active()) {
 			ret = -EBUSY;
 		} else {
@@ -430,18 +616,21 @@ static void tick_handler(struct k_work *work)
 {
 	struct cw_data_pkt pkt;
 	uint16_t pressure;
+	int32_t cmmhg;
 	bool pump_running;
 
 	k_mutex_lock(&state_lock, K_FOREVER);
 	session_tick();
 	pressure           = sess.pressure_mmhg;
+	cmmhg              = CLAMP(sess.pressure_cmmhg, 0, UINT16_MAX);
 	pump_running       = pneu_pump_running();
 	pkt.uptime_ms      = sys_cpu_to_le32(k_uptime_get_32());
-	pkt.pressure_cmmhg = sys_cpu_to_le16(pressure * 100);
+	pkt.pressure_cmmhg = sys_cpu_to_le16((uint16_t)cmmhg);
 	pkt.pulse_bpm      = pulse_bpm();
 	pkt.state          = sess.state;
 	pkt.cycle          = sess.cycle;
 	pkt.flags          = sess.flags |
+			     (ppg_latest_bpm(PULSE_LIVE_MS) ? CW_FLAG_PULSE_FRESH : 0) |
 			     (pump_running ? CW_FLAG_PUMP_ON : 0) |
 			     (pneu_valve_closed() ? CW_FLAG_VALVE_SHUT : 0);
 	k_mutex_unlock(&state_lock);
@@ -493,11 +682,34 @@ static int cmd_cw_stop(const struct shell *sh, size_t argc, char **argv)
 static int cmd_cw_status(const struct shell *sh, size_t argc, char **argv)
 {
 	k_mutex_lock(&state_lock, K_FOREVER);
-	shell_print(sh, "state %s | cycle %u/%u | %u mmHg (sim) | pump %s | valve %s | t=%u s",
-		    state_names[sess.state], sess.cycle, cfg.cycles, sess.pressure_mmhg,
+	int32_t c = sess.pressure_cmmhg;
+
+	shell_print(sh, "state %s | cycle %u/%u | %s%d.%02d mmHg (target %u) | pump %s | "
+		    "valve %s | t=%u s",
+		    state_names[sess.state], sess.cycle, cfg.cycles,
+		    c < 0 ? "-" : "", (int)(abs(c) / 100), (int)(abs(c) % 100),
+		    cfg.target_mmhg,
 		    pneu_pump_running() ? "ON" : "off",
 		    pneu_valve_closed() ? "closed" : "open",
 		    sess.session_elapsed_s);
+
+	uint8_t live = ppg_latest_bpm(PULSE_LIVE_MS);
+	uint8_t recent = pulse_bpm();
+
+	if (live) {
+		shell_print(sh, "pulse %u bpm (live)", live);
+	} else if (recent) {
+		shell_print(sh, "pulse %u bpm (last valid, not live)", recent);
+	} else {
+		shell_print(sh, "pulse: no valid reading");
+	}
+	if (pulse.n) {
+		uint32_t avg = pulse.sum_x10 / pulse.n;
+
+		shell_print(sh, "session pulse: avg %u.%u, min %u.%u, max %u.%u bpm (%u s)",
+			    avg / 10, avg % 10, pulse.min_x10 / 10, pulse.min_x10 % 10,
+			    pulse.max_x10 / 10, pulse.max_x10 % 10, pulse.n);
+	}
 	k_mutex_unlock(&state_lock);
 	return 0;
 }

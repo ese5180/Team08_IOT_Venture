@@ -16,8 +16,8 @@ LOG_MODULE_REGISTER(pneu, LOG_LEVEL_INF);
 /* Bench-measured on the DK at 5 V: 70 % barely starts the pump, 80 % runs. */
 #define PNEU_KICK_DUTY       100  /* % for the first moments, to get it turning */
 #define PNEU_KICK_MS         300
-#define PNEU_RUN_DUTY        90   /* % after the kick; keep >= 80 */
-#define PNEU_PUMP_MAX_ON_MS  8000 /* pump isn't rated for continuous use */
+#define PNEU_RUN_DUTY        100   /* % after the kick; keep >= 80 */
+#define PNEU_PUMP_MAX_ON_MS  30000 /* pump isn't rated for continuous use */
 #define PNEU_WAKE_US         1200 /* DRV8833 t_WAKE is 1 ms max */
 #define PNEU_FAULT_DEGLITCH_MS 2  /* a real nFAULT stays low; a spike doesn't */
 
