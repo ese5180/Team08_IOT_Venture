@@ -16,6 +16,7 @@ enum fleet_safety_event {
 	FLEET_EVT_CONFIG_REJECTED,
 	FLEET_EVT_DRIVER_FAULT,    /* DRV8833 nFAULT: overcurrent/overtemp/no motor power */
 	FLEET_EVT_INFLATE_TIMEOUT, /* pump ran too long: leak or disconnected tube */
+	FLEET_EVT_ABNORMAL_PULSE,
 };
 
 /* Call once in main(), BEFORE bt_enable(). */
@@ -29,5 +30,4 @@ void fleet_session_ended(bool completed);
 /* Called every tick (1 s) with the current readings. pump_on = inflating. */
 void fleet_tick(uint16_t pressure_mmhg, uint8_t pulse_bpm, bool pump_on);
 
-/* Something safety-relevant happened */
 void fleet_safety_event(enum fleet_safety_event evt);

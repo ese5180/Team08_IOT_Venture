@@ -202,5 +202,9 @@ void fleet_safety_event(enum fleet_safety_event evt)
 	case FLEET_EVT_INFLATE_TIMEOUT:
 		MEMFAULT_TRACE_EVENT(inflate_timeout);
 		break;
+
+	case FLEET_EVT_ABNORMAL_PULSE:
+		MEMFAULT_TRACE_EVENT(abnormal_pulse);
+		break;
 	}
 }

@@ -22,6 +22,12 @@
  * (logged at the end, shown in "cw status", sent over BLE). Nothing in the
  * session waits for or depends on the PPG.
  *
+ * Pulse safety stop: a CONFIDENT heart rate outside PULSE_SAFE_MIN/MAX_BPM
+ * for PULSE_ALARM_CONFIRM_S seconds in a row vents the cuff and ends the
+ * session. Heart rate can only stop a session, never add pressure; a
+ * missing or low-confidence reading changes nothing.
+ * Bench test: "cw simpulse <bpm>" feeds a fake confident reading for 15 s.
+ *
  * Bench shell (USB serial): "cw start", "cw stop", "cw status".
  *
  * Requirement hooks:
@@ -93,6 +99,13 @@ static char adv_name[CONFIG_BT_DEVICE_NAME_MAX + 1];
 #define PULSE_MIN_BPM     30    /* ignore implausible readings for the stats */
 #define PULSE_MAX_BPM     220
 
+/* Pulse safety stop (only ever vents, never adds pressure) */
+#define PULSE_SAFE_MIN_BPM    40  /* below this: abnormally slow -> stop */
+#define PULSE_SAFE_MAX_BPM    150 /* above this: abnormally fast -> stop */
+#define PULSE_ALARM_MIN_CONF  80  /* only readings the algorithm is sure of */
+#define PULSE_ALARM_CONFIRM_S 3   /* consecutive seconds out of range */
+#define SIM_PULSE_S           15  /* "cw simpulse" lasts this long */
+
 /* ------------------------------------------------------------------ */
 /* UUIDs: 7f1a000X-8c3e-4b5a-9e21-0c5a1f0b2e01                         */
 /* ------------------------------------------------------------------ */
@@ -127,13 +140,15 @@ struct cw_config {
 
 /* flags: bit0 session timeout hit, bit1 pressure limit clamp,
  *        bit2 pump running, bit3 valve closed, bit4 pump/driver fault,
- *        bit5 pulse reading is live (not an older carried-over value) */
+ *        bit5 pulse reading is live (not an older carried-over value),
+ *        bit6 session stopped by the pulse safety check */
 #define CW_FLAG_TIMEOUT     BIT(0)
 #define CW_FLAG_LIMIT       BIT(1)
 #define CW_FLAG_PUMP_ON     BIT(2)
 #define CW_FLAG_VALVE_SHUT  BIT(3)
 #define CW_FLAG_PNEU_FAULT  BIT(4)
 #define CW_FLAG_PULSE_FRESH BIT(5) /* pulse_bpm is from the last PULSE_LIVE_MS */
+#define CW_FLAG_PULSE_ALARM BIT(6) /* session stopped: abnormal heart rate */
 
 struct cw_data_pkt {
 	uint32_t uptime_ms;
@@ -178,6 +193,9 @@ static struct {
 	uint16_t min_x10;
 	uint16_t max_x10;
 	uint8_t  last_bpm;   /* newest live reading (0 = none) */
+	uint8_t  out_of_range_s; /* consecutive confident seconds outside safe range */
+	uint8_t  sim_bpm;    /* "cw simpulse" value, 0 = off */
+	int64_t  sim_until;  /* uptime when the simulated reading expires */
 } pulse;
 
 static bool notify_enabled;
@@ -201,7 +219,55 @@ static uint8_t pulse_bpm(void)
 
 static void pulse_stats_reset(void)
 {
+	uint8_t sim = pulse.sim_bpm;
+	int64_t until = pulse.sim_until;
+
 	memset(&pulse, 0, sizeof(pulse));
+	pulse.sim_bpm = sim; /* a running "cw simpulse" test survives a start */
+	pulse.sim_until = until;
+}
+
+/* Pulse safety stop: once a second while a session runs (state_lock held).
+ * Acts only on a fresh, confident reading; anything else resets nothing and
+ * changes nothing, so a flaky sensor can never stop or block a session. */
+static void session_stop(void);
+
+static void pulse_safety_check_locked(void)
+{
+	struct ppg_data d;
+	uint16_t bpm;
+
+	if (sess.state == CW_DEFLATE) {
+		return; /* already venting */
+	}
+
+	if (pulse.sim_bpm && k_uptime_get() < pulse.sim_until) {
+		bpm = pulse.sim_bpm; /* bench test reading, treated as 100% confident */
+	} else {
+		pulse.sim_bpm = 0;
+		if (!ppg_get_latest(&d, PULSE_LIVE_MS) || !d.finger_detected ||
+		    d.heart_rate_x10 == 0 || d.confidence < PULSE_ALARM_MIN_CONF) {
+			return; /* no trustworthy reading: no decision */
+		}
+		bpm = (d.heart_rate_x10 + 5) / 10;
+	}
+
+	if (bpm >= PULSE_SAFE_MIN_BPM && bpm <= PULSE_SAFE_MAX_BPM) {
+		pulse.out_of_range_s = 0;
+		return;
+	}
+
+	if (++pulse.out_of_range_s < PULSE_ALARM_CONFIRM_S) {
+		LOG_WRN("Pulse %u bpm outside %u-%u (%u/%u s)", bpm, PULSE_SAFE_MIN_BPM,
+			PULSE_SAFE_MAX_BPM, pulse.out_of_range_s, PULSE_ALARM_CONFIRM_S);
+		return;
+	}
+
+	LOG_ERR("ABNORMAL PULSE %u bpm (safe %u-%u) -> stopping session, venting",
+		bpm, PULSE_SAFE_MIN_BPM, PULSE_SAFE_MAX_BPM);
+	sess.flags |= CW_FLAG_PULSE_ALARM;
+	fleet_safety_event(FLEET_EVT_ABNORMAL_PULSE);
+	session_stop();
 }
 
 /* Once per second during a session: add the PPG reading to the stats if it
@@ -428,6 +494,10 @@ static void session_tick(void)
 
 	sess.session_elapsed_s += TICK_MS / 1000;
 	pulse_sample_locked();
+	pulse_safety_check_locked();
+	if (!session_active()) {
+		return;
+	}
 	if (sess.session_elapsed_s >= SESSION_MAX_S && sess.state != CW_DEFLATE) {
 		sess.flags |= CW_FLAG_TIMEOUT;
 		LOG_WRN("Session timeout -> venting");
@@ -714,10 +784,31 @@ static int cmd_cw_status(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+/* Bench test for the pulse safety stop: pretend the PPG confidently reads
+ * <bpm> for SIM_PULSE_S seconds. Only the safety check sees it. */
+static int cmd_cw_simpulse(const struct shell *sh, size_t argc, char **argv)
+{
+	long bpm = strtol(argv[1], NULL, 10);
+
+	if (bpm < 1 || bpm > 250) {
+		shell_error(sh, "usage: cw simpulse <1-250 bpm>");
+		return -EINVAL;
+	}
+	k_mutex_lock(&state_lock, K_FOREVER);
+	pulse.sim_bpm = (uint8_t)bpm;
+	pulse.sim_until = k_uptime_get() + SIM_PULSE_S * 1000;
+	k_mutex_unlock(&state_lock);
+	shell_print(sh, "simulating a confident %ld bpm reading for %d s (safe range %d-%d)",
+		    bpm, SIM_PULSE_S, PULSE_SAFE_MIN_BPM, PULSE_SAFE_MAX_BPM);
+	return 0;
+}
+
 SHELL_STATIC_SUBCMD_SET_CREATE(cw_cmds,
 	SHELL_CMD(start, NULL, "Start a session with the current config", cmd_cw_start),
 	SHELL_CMD(stop, NULL, "Stop and vent", cmd_cw_stop),
 	SHELL_CMD(status, NULL, "Session state", cmd_cw_status),
+	SHELL_CMD_ARG(simpulse, NULL, "Test the pulse safety stop: cw simpulse <bpm>",
+		      cmd_cw_simpulse, 2, 0),
 	SHELL_SUBCMD_SET_END);
 SHELL_CMD_REGISTER(cw, &cw_cmds, "Calf Wrap session", NULL);
 
