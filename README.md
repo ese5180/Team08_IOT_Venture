@@ -143,7 +143,7 @@ This is a combined diagram for communication and power.
 
 ### Firmware Security Implementation
 
-Bootloading process diagram: 
+Bootloading process diagram:
 
 ![1793761184232](image/README/1793761184232.png)
 
@@ -180,6 +180,7 @@ We enabled several features to handle firmware update failures. For invalid or m
 Firmware for the CalfWrap PPG sensor (SparkFun SEN-15219: MAX30101 optical sensor + MAX32664 biometric hub) was written, flashed and checked with real instruments in a **write → build → flash → measure → commit or revert** loop. Code, evidence and the full iteration log are in [`hil/ppg_max32664/`](hil/ppg_max32664/). The log, including failures, is in [`HIL_LOG.md`](hil/ppg_max32664/HIL_LOG.md).
 
 The manual's closed-loop feature set has two parts, both done on the SparkFun SEN-15219 PPG sensor:
+
 1. **Peripheral feature:** requirements-based driver, wiring, flash, and validation with the Saleae.
 2. **Low-power feature:** an optimization validated with the PPK2, with before/after metrics.
 
@@ -187,43 +188,44 @@ The manual's closed-loop feature set has two parts, both done on the SparkFun SE
 
 #### Prompt / requirements used
 
-| ID | Requirement | How it was verified |
-|---|---|---|
-| REQ-PPG-01 | Firmware boots the hub into application mode within 1.5 s of power-up | Timestamp of the first successful device-mode read (UART) |
-| REQ-PPG-02 | All I2C transactions return status 0x00 during a 60 s run | Saleae I2C decode, count of non-zero status bytes (must be 0) |
-| REQ-PPG-03 | With a finger on the sensor, firmware reports finger detected and a heart rate within 40–180 BPM after ≤ 10 s | UART log + comparison with a phone/watch |
-| REQ-PPG-04 | Without a finger, firmware reports no finger and does not output a BPM value as valid | UART log + unit test |
-| REQ-PPG-05 | Sample polling period is configurable via Kconfig (default 40 ms / 25 Hz) | Saleae: period between read bursts |
+| ID         | Requirement                                                                                                     | How it was verified                                           |
+| ---------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| REQ-PPG-01 | Firmware boots the hub into application mode within 1.5 s of power-up                                           | Timestamp of the first successful device-mode read (UART)     |
+| REQ-PPG-02 | All I2C transactions return status 0x00 during a 60 s run                                                       | Saleae I2C decode, count of non-zero status bytes (must be 0) |
+| REQ-PPG-03 | With a finger on the sensor, firmware reports finger detected and a heart rate within 40–180 BPM after ≤ 10 s | UART log + comparison with a phone/watch                      |
+| REQ-PPG-04 | Without a finger, firmware reports no finger and does not output a BPM value as valid                           | UART log + unit test                                          |
+| REQ-PPG-05 | Sample polling period is configurable via Kconfig (default 40 ms / 25 Hz)                                       | Saleae: period between read bursts                            |
 
 #### Hardware and wiring
 
-| Sensor pin | nRF7002 DK pin | Saleae | Notes |
-|---|---|---|---|
-| 3V3 | DK VDD (1.8 V) | n/a | Sensor runs at the DK's 1.8 V rail (team checked: hub supply range 1.7–3.0 V) |
-| GND | GND | GND | All grounds common |
-| SDA | P1.02 (Arduino SDA, `i2c1`) | CH1 | Sensor board pull-ups, nRF internal pull-ups **off** |
-| SCL | P1.03 (Arduino SCL, `i2c1`) | CH0 | |
-| MFIO | P1.10 (D8), reserved | n/a | **Not wired yet** |
-| RESET | P1.11 (D9) | n/a | Wired: firmware pulses RESET low 10 ms at start-up and on hub restart (`CONFIG_MAX32664_HW_RESET`) |
+| Sensor pin | nRF7002 DK pin                | Saleae | Notes                                                                                                |
+| ---------- | ----------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
+| 3V3        | DK VDD (1.8 V)                | n/a    | Sensor runs at the DK's 1.8 V rail (team checked: hub supply range 1.7–3.0 V)                       |
+| GND        | GND                           | GND    | All grounds common                                                                                   |
+| SDA        | P1.02 (Arduino SDA, `i2c1`) | CH1    | Sensor board pull-ups, nRF internal pull-ups **off**                                           |
+| SCL        | P1.03 (Arduino SCL, `i2c1`) | CH0    |                                                                                                      |
+| MFIO       | P1.10 (D8), reserved          | n/a    | **Not wired yet**                                                                              |
+| RESET      | P1.11 (D9)                    | n/a    | Wired: firmware pulses RESET low 10 ms at start-up and on hub restart (`CONFIG_MAX32664_HW_RESET`) |
 
 ![HIL setup: Saleae Logic 8, nRF7002 DK and SparkFun SEN-15219 on the breadboard](hil/ppg_max32664/evidence/setup_photo.jpg)
 
 _HIL setup: Saleae Logic 8 (left) on the I2C lines, nRF7002 DK (center) connected to the Mac over its debugger USB port, SparkFun SEN-15219 PPG sensor (red board) on the breadboard (right)._
 
 **Board choice.** The plan was the nRF5340 DK (3.0 V I/O). We used the **nRF7002 DK** instead, which has the same nRF5340 SoC as our product firmware and an onboard J-Link, so `west flash` runs without a human in the loop (our XIAO nRF52840 needs a double-tap reset to flash). Two differences mattered:
+
 - **I/O voltage is 1.8 V.** The Saleae measured the bus idle-high at 1.77–1.79 V. Before connecting the sensor we checked that its pull-ups would not drive 3.3 V into 1.8 V pins: it is powered from the DK's 1.8 V rail, so its pull-ups also sit at 1.8 V (measured 1.79 V).
 - **P1.04/P1.05 (Arduino D2/D3) belong to the network core** on this board (`nrf-gpio-forwarder`), so MFIO/RESET were moved to P1.10/P1.11.
 
 #### Results
 
-| Req | Result | Measured | Evidence (`hil/ppg_max32664/evidence/`) |
-|---|---|---|---|
-| REQ-PPG-01 | PASS* | Application mode confirmed 256 ms after nRF reset | `serial/boot_no_finger.png` |
-| REQ-PPG-02 | PASS | 60 s: 4,490 reads, 0 non-zero status, 0 NACKs. With finger: 2,988 reads, 0 non-zero status | `req02_req05_60s_nofinger.sal`, `*_i2c.csv.gz` |
-| REQ-PPG-03 | PASS | Finger detected with valid BPM 6.9 s after reset; steady 57–60 BPM at 99 % confidence, SpO2 98–99 %. Phone/watch reference during the test: ~58–60 BPM | `serial/finger_onset.png`, `serial/finger_steady.png`, `req03_req04_finger_test.sal` |
-| REQ-PPG-04 | PASS | Finger removed: BPM invalid on the next sample, `finger: no  HR ---` | `serial/finger_removed.png`, ztest |
-| REQ-PPG-05 | PASS | Poll period 40.06 ms mean (39.2–41.1 ms), set by `CONFIG_MAX32664_POLL_PERIOD_MS` | `req02_req05_60s_nofinger.sal` |
-| Unit tests | PASS | 7/7 ztest cases on `qemu_cortex_m3` | `ztest_qemu_output.txt` |
+| Req        | Result | Measured                                                                                                                                                  | Evidence (`hil/ppg_max32664/evidence/`)                                                  |
+| ---------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| REQ-PPG-01 | PASS*  | Application mode confirmed 256 ms after nRF reset                                                                                                         | `serial/boot_no_finger.png`                                                              |
+| REQ-PPG-02 | PASS   | 60 s: 4,490 reads, 0 non-zero status, 0 NACKs. With finger: 2,988 reads, 0 non-zero status                                                                | `req02_req05_60s_nofinger.sal`, `*_i2c.csv.gz`                                         |
+| REQ-PPG-03 | PASS   | Finger detected with valid BPM 6.9 s after reset; steady 57–60 BPM at 99 % confidence, SpO2 98–99 %. Phone/watch reference during the test: ~58–60 BPM | `serial/finger_onset.png`, `serial/finger_steady.png`, `req03_req04_finger_test.sal` |
+| REQ-PPG-04 | PASS   | Finger removed: BPM invalid on the next sample, `finger: no  HR ---`                                                                                    | `serial/finger_removed.png`, ztest                                                       |
+| REQ-PPG-05 | PASS   | Poll period 40.06 ms mean (39.2–41.1 ms), set by `CONFIG_MAX32664_POLL_PERIOD_MS`                                                                      | `req02_req05_60s_nofinger.sal`                                                           |
+| Unit tests | PASS   | 7/7 ztest cases on `qemu_cortex_m3`                                                                                                                     | `ztest_qemu_output.txt`                                                                  |
 
 \* Measured from nRF reset; the hub stays powered across an nRF reset. A full power-cycle measurement is still to do.
 
@@ -242,10 +244,10 @@ The images are the exact UART text captured with `tools/serial_capture.py` and d
 
 `one_bpm_read_finger_i2c.csv`: one 40 ms poll cycle.
 
-| Step | Bytes on the bus | Meaning |
-|---|---|---|
-| Write | `55W 00 00` → read `00 00` | Hub status: success, no error bits (bit 0 = sensor comm error) |
-| Write | `55W 12 00` → read `00 01` | 1 sample in the output FIFO |
+| Step  | Bytes on the bus                               | Meaning                                                                                   |
+| ----- | ---------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Write | `55W 00 00` → read `00 00`                | Hub status: success, no error bits (bit 0 = sensor comm error)                            |
+| Write | `55W 12 00` → read `00 01`                | 1 sample in the output FIFO                                                               |
 | Write | `55W 12 01` → read `00 02 56 63 03 DA 03` | Status OK, HR 0x0256 = 59.8 BPM, conf 0x63 = 99 %, SpO2 0x03DA = 98.6 %, state 3 = finger |
 
 #### How the driver works
@@ -285,13 +287,13 @@ PPK2 in **source-meter mode at 1.8 V** powering only the sensor (PPK2 VOUT → s
 
 #### Results: before / after
 
-| Sensor current (1.8 V) | Baseline: continuous | Low-power: 15 s / 60 s window | Change |
-|---|---|---|---|
-| Average, finger on | **20.5 mA** (30 s) | **10.2 mA** (one full 60 s period) | **−50.4 %** |
-| Average, no finger | 8.75 mA | ≈ 7.9 mA (calculated: 15 s window at 8.7 mA measured + 45 s off at 7.64 mA measured) | ≈ −10 % |
-| While sensor on (window) | 20.5 mA | 17.5 mA | |
-| While sensor off | n/a | **7.64 mA** (hub idle floor) | |
-| Peak (100 kS/s sample) | 193 mA (LED pulses) | 193 mA (LED pulses) | same |
+| Sensor current (1.8 V)   | Baseline: continuous     | Low-power: 15 s / 60 s window                                                         | Change             |
+| ------------------------ | ------------------------ | ------------------------------------------------------------------------------------- | ------------------ |
+| Average, finger on       | **20.5 mA** (30 s) | **10.2 mA** (one full 60 s period)                                              | **−50.4 %** |
+| Average, no finger       | 8.75 mA                  | ≈ 7.9 mA (calculated: 15 s window at 8.7 mA measured + 45 s off at 7.64 mA measured) | ≈ −10 %          |
+| While sensor on (window) | 20.5 mA                  | 17.5 mA                                                                               |                    |
+| While sensor off         | n/a                      | **7.64 mA** (hub idle floor)                                                    |                    |
+| Peak (100 kS/s sample)   | 193 mA (LED pulses)      | 193 mA (LED pulses)                                                                   | same               |
 
 Evidence: `evidence/power/baseline_finger*`, `baseline_nofinger*`, `lowpower_finger*` (1 ms current CSVs, gzipped), `lowpower_period_summary.txt`.
 
@@ -334,7 +336,6 @@ west build -b qemu_cortex_m3 --no-sysbuild -d build_tests tests && west build -d
 
 The console is on the DK's second VCOM port (`/dev/tty.usbmodem…3`, 115200 baud).
 
-
 ## 3.8 Concept Refinement
 
 ### 3.8.1 Concept Review & Refresh
@@ -367,16 +368,16 @@ Local pressure and timing limits will operate independently of the phone connect
 
 ##### Current Development Status
 
-| Area | Current status |
-|---|---|
-| PPG sensor communication | I2C communication and measurements documented on the nRF7002 DK |
+| Area                           | Current status                                                                                             |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| PPG sensor communication       | I2C communication and measurements documented on the nRF7002 DK                                            |
 | Optical measurement validation | Finger-based readings documented; calf placement and performance during compression remain to be evaluated |
-| PPG power optimization | Sensor-only PPK2 measurements documented before and after duty cycling |
-| BLE application | Communication and session-control code present in the repository |
-| Compression state machine | Implemented using simulated pressure values |
-| Physical pneumatic control | Pressure sensor, pump, valve, and bladder integration remains to be completed |
-| Final controller integration | Migration and validation on the intended XIAO nRF52840 Sense remain to be completed |
-| Complete wearable system | Assembly, power-system validation, and end-to-end testing remain to be completed |
+| PPG power optimization         | Sensor-only PPK2 measurements documented before and after duty cycling                                     |
+| BLE application                | Communication and session-control code present in the repository                                           |
+| Compression state machine      | Implemented using simulated pressure values                                                                |
+| Physical pneumatic control     | Pressure sensor, pump, valve, and bladder integration remains to be completed                              |
+| Final controller integration   | Migration and validation on the intended XIAO nRF52840 Sense remain to be completed                        |
+| Complete wearable system       | Assembly, power-system validation, and end-to-end testing remain to be completed                           |
 
 #### Target Market & Demographics
 
@@ -416,13 +417,13 @@ The current retail-module BOM does not yet support the $149 target. Production-c
 
 #### Stakeholders
 
-| Stakeholder | Relationship to the project | Input or relevance |
-|---|---|---|
-| Recreational runners consulted during concept development | Potential users | Helped identify calf discomfort after running as a problem worth investigating |
-| A teammate's father with marathon experience | Experienced runner and potential user | Shared experience of calf discomfort and interest in post-exercise recovery |
-| Archita Padmanabhan, medical student | Health-related stakeholder | Provided an early discussion of compression and recovery considerations |
-| Team members | Designers and prototype evaluators | Contribute exercise experience and evaluate usability during development |
-| Course teaching team | Technical reviewers | Provide feedback on implementation, component selection, and project requirements |
+| Stakeholder                                               | Relationship to the project           | Input or relevance                                                                |
+| --------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------- |
+| Recreational runners consulted during concept development | Potential users                       | Helped identify calf discomfort after running as a problem worth investigating    |
+| A teammate's father with marathon experience              | Experienced runner and potential user | Shared experience of calf discomfort and interest in post-exercise recovery       |
+| Archita Padmanabhan, medical student                      | Health-related stakeholder            | Provided an early discussion of compression and recovery considerations           |
+| Team members                                              | Designers and prototype evaluators    | Contribute exercise experience and evaluate usability during development          |
+| Course teaching team                                      | Technical reviewers                   | Provide feedback on implementation, component selection, and project requirements |
 
 **Existing stakeholder contact:** Archita Padmanabhan — archita.padmanabhan@msom.org
 
@@ -473,18 +474,18 @@ flowchart TD
 
 ##### Component Functions
 
-| Component | Intended function |
-|---|---|
-| XIAO nRF52840 Sense | Runs sensing, compression control, BLE communication, and local fault handling |
-| SparkFun SEN-15219 PPG sensor | Collects optical pulse-related measurements; calf suitability remains to be evaluated |
-| Pressure sensor | Measures bladder pressure for feedback and fault detection |
-| Air pump | Inflates the bladder |
-| Driver circuitry | Switches actuator loads under MCU control |
-| Electrically controlled release valve | Releases air during deflation and fault handling |
-| Mechanical pressure-relief valve | Provides an independent means of releasing excess pressure |
-| Inflatable bladder and fabric wrap | Apply compression and retain the wearable assembly |
-| Phone interface | Provides session controls, measurements, and device-status information |
-| Battery and power circuitry | Supply the controller, sensors, and actuators |
+| Component                             | Intended function                                                                     |
+| ------------------------------------- | ------------------------------------------------------------------------------------- |
+| XIAO nRF52840 Sense                   | Runs sensing, compression control, BLE communication, and local fault handling        |
+| SparkFun SEN-15219 PPG sensor         | Collects optical pulse-related measurements; calf suitability remains to be evaluated |
+| Pressure sensor                       | Measures bladder pressure for feedback and fault detection                            |
+| Air pump                              | Inflates the bladder                                                                  |
+| Driver circuitry                      | Switches actuator loads under MCU control                                             |
+| Electrically controlled release valve | Releases air during deflation and fault handling                                      |
+| Mechanical pressure-relief valve      | Provides an independent means of releasing excess pressure                            |
+| Inflatable bladder and fabric wrap    | Apply compression and retain the wearable assembly                                    |
+| Phone interface                       | Provides session controls, measurements, and device-status information                |
+| Battery and power circuitry           | Supply the controller, sensors, and actuators                                         |
 
 ##### Pneumatic Connections
 
@@ -507,50 +508,50 @@ The power budget will account for actuator startup, operating duty cycles, and c
 
 #### Security Requirements
 
-| ID | Requirement |
-|---|---|
-| SERS-01 | The device shall reject malformed commands and configuration values outside permitted limits. |
+| ID      | Requirement                                                                                               |
+| ------- | --------------------------------------------------------------------------------------------------------- |
+| SERS-01 | The device shall reject malformed commands and configuration values outside permitted limits.             |
 | SERS-02 | Configuration changes and session-control commands shall require an authorized, encrypted BLE connection. |
-| SERS-03 | Loss of BLE connectivity shall not disable local pressure monitoring or fault handling. |
-| SERS-04 | The bootloader shall verify firmware authenticity and integrity before installing an update. |
-| SERS-05 | Firmware updates shall be permitted only when compression is stopped and the bladder is vented. |
-| SERS-06 | Access to stored or transmitted session information shall be restricted to authorized users. |
-| SERS-07 | Loss of communication shall not cause an automatic increase in compression or restart a stopped session. |
+| SERS-03 | Loss of BLE connectivity shall not disable local pressure monitoring or fault handling.                   |
+| SERS-04 | The bootloader shall verify firmware authenticity and integrity before installing an update.              |
+| SERS-05 | Firmware updates shall be permitted only when compression is stopped and the bladder is vented.           |
+| SERS-06 | Access to stored or transmitted session information shall be restricted to authorized users.              |
+| SERS-07 | Loss of communication shall not cause an automatic increase in compression or restart a stopped session.  |
 
 These requirements define the intended product behavior. Each must be verified on the integrated hardware before being marked complete.
 
 #### Hardware Requirements
 
-| ID | Requirement |
-|---|---|
-| HRS-01 | Each wrap shall include an optical sensor capable of collecting pulse-related measurements. |
-| HRS-02 | Each wrap shall include a pressure sensor capable of measuring bladder pressure throughout inflation, holding, and deflation. |
-| HRS-03 | The controller shall operate the pump and release valve independently through appropriate driver circuitry. |
-| HRS-04 | Each wrap shall support BLE communication with a phone. |
-| HRS-05 | Each bladder shall have a mechanical pressure-relief path independent of firmware. |
-| HRS-06 | The power system shall support normal operation and actuator startup without controller resets. |
-| HRS-07 | The wearable assembly shall securely retain the bladder, sensors, tubing, and electronics. |
-| HRS-08 | The device shall provide an accessible means to stop compression and release pressure. |
-| HRS-09 | Electrical interfaces shall use compatible supply and logic voltages. |
+| ID     | Requirement                                                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| HRS-01 | Each wrap shall include an optical sensor capable of collecting pulse-related measurements.                                                 |
+| HRS-02 | Each wrap shall include a pressure sensor capable of measuring bladder pressure throughout inflation, holding, and deflation.               |
+| HRS-03 | The controller shall operate the pump and release valve independently through appropriate driver circuitry.                                 |
+| HRS-04 | Each wrap shall support BLE communication with a phone.                                                                                     |
+| HRS-05 | Each bladder shall have a mechanical pressure-relief path independent of firmware.                                                          |
+| HRS-06 | The power system shall support normal operation and actuator startup without controller resets.                                             |
+| HRS-07 | The wearable assembly shall securely retain the bladder, sensors, tubing, and electronics.                                                  |
+| HRS-08 | The device shall provide an accessible means to stop compression and release pressure.                                                      |
+| HRS-09 | Electrical interfaces shall use compatible supply and logic voltages.                                                                       |
 | HRS-10 | Pressure limits, relief-valve behavior, and pressure-release performance shall be documented and verified before on-body pneumatic testing. |
 
 Bladder pressure and pressure applied to the user's calf are distinct quantities. The relationship between them must be evaluated for the assembled wrap.
 
 #### Software Requirements
 
-| ID | Requirement |
-|---|---|
-| SRS-01 | Firmware shall acquire pressure and optical measurements and identify invalid or stale readings. |
-| SRS-02 | Compression control shall use explicit idle, pre-session check, inflation, hold, deflation, and fault states. |
-| SRS-03 | Firmware shall enforce pressure limits, inflation timeouts, and a maximum session duration. |
-| SRS-04 | A stop command or detected fault shall stop inflation and initiate pressure release. |
-| SRS-05 | When connected, the device shall transmit measurements, session state, and fault information over BLE. |
-| SRS-06 | Local monitoring and fault handling shall operate without a phone connection. |
-| SRS-07 | Invalid optical measurements shall not cause increased compression. |
-| SRS-08 | Loss of valid pressure feedback during compression shall trigger fault handling. |
-| SRS-09 | Configuration values shall be checked before use and rejected if outside permitted limits. |
-| SRS-10 | A firmware update shall be confirmed only after the required startup checks pass. |
-| SRS-11 | Firmware shall distinguish measured sensor values from simulated development data. |
+| ID     | Requirement                                                                                                                          |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| SRS-01 | Firmware shall acquire pressure and optical measurements and identify invalid or stale readings.                                     |
+| SRS-02 | Compression control shall use explicit idle, pre-session check, inflation, hold, deflation, and fault states.                        |
+| SRS-03 | Firmware shall enforce pressure limits, inflation timeouts, and a maximum session duration.                                          |
+| SRS-04 | A stop command or detected fault shall stop inflation and initiate pressure release.                                                 |
+| SRS-05 | When connected, the device shall transmit measurements, session state, and fault information over BLE.                               |
+| SRS-06 | Local monitoring and fault handling shall operate without a phone connection.                                                        |
+| SRS-07 | Invalid optical measurements shall not cause increased compression.                                                                  |
+| SRS-08 | Loss of valid pressure feedback during compression shall trigger fault handling.                                                     |
+| SRS-09 | Configuration values shall be checked before use and rejected if outside permitted limits.                                           |
+| SRS-10 | A firmware update shall be confirmed only after the required startup checks pass.                                                    |
+| SRS-11 | Firmware shall distinguish measured sensor values from simulated development data.                                                   |
 | SRS-12 | Following a reset or interrupted session, the device shall enter a defined startup state without automatically resuming compression. |
 
 ##### Remaining Validation
@@ -562,7 +563,6 @@ Optical measurements must also be evaluated at the intended calf location and du
 BOM + Cost Model:
 https://docs.google.com/spreadsheets/d/1qpeifdCgW64IRjV7au1DeEblvHV6KN1lhVHBQNWJcPg/edit?usp=sharing
 https://docs.google.com/spreadsheets/d/163ul-XlbWDOzhd1iqnqvBothbX5ONBhmlMaQUleY14c/edit?usp=sharing
-
 
 ## 3.11.1 MVP Demo
 
@@ -587,25 +587,26 @@ flowchart LR
 - The device is a BLE peripheral. It advertises as `CalfWrap-<ID>-v<version>` and allows 1 connection at a time.
 - **GATT services:**
 
-| Service | Use |
-|---|---|
-| Calf Wrap (custom) | **Session Data:** notify, 1 Hz<br>**Config:** read/write (target mmHg, hold s, cycles)<br>**Command:** `0x01` start, `0x00` stop |
-| MCUmgr SMP | Firmware updates (FOTA) |
-| Memfault Diagnostic Service (MDS) | Phone forwards Memfault data to nRF Cloud |
-| Battery Service (BAS) | Battery level |
+| Service                           | Use                                                                                                                                            |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Calf Wrap (custom)                | **Session Data:** notify, 1 Hz**Config:** read/write (target mmHg, hold s, cycles)**Command:** `0x01` start, `0x00` stop |
+| MCUmgr SMP                        | Firmware updates (FOTA)                                                                                                                        |
+| Memfault Diagnostic Service (MDS) | Phone forwards Memfault data to nRF Cloud                                                                                                      |
+| Battery Service (BAS)             | Battery level                                                                                                                                  |
 
 ### 2. Security
 
-| Requirement | Implementation |
-|---|---|
-| SERS-01: reject bad input | Config writes are checked for length and range (10–45 mmHg, 5–60 s, 1–20 cycles). Config is rejected while a session runs, and logged as a `config_rejected` event |
-| SERS-02: authorized, encrypted control | Config and Command characteristics need an encrypted link (`BT_GATT_PERM_WRITE_ENCRYPT`). Pairing and bonding use `CONFIG_BT_SMP`, with up to 4 bonds stored in flash |
-| SERS-03 / SERS-07: safe without the phone | The session state machine and safety limits run locally. A disconnect never increases compression or restarts a session |
-| SERS-04: authentic firmware | MCUboot checks a SHA-256 hash and an ECDSA-P256 signature, using **our own key** (`calfwrap_signing_key.pem`, git-ignored) |
-| SERS-06: restricted data | MDS only releases Memfault data over an encrypted link (security level ≥ 2) |
-| Physical safety | 45 mmHg firmware ceiling, 20-min session limit, 8 s maximum pump run time, DRV8833 nFAULT handling, safe state (pump off, valve venting) at boot, mechanical relief valve at about 1 psi |
+| Requirement                               | Implementation                                                                                                                                                                           |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SERS-01: reject bad input                 | Config writes are checked for length and range (10–45 mmHg, 5–60 s, 1–20 cycles). Config is rejected while a session runs, and logged as a `config_rejected` event                  |
+| SERS-02: authorized, encrypted control    | Config and Command characteristics need an encrypted link (`BT_GATT_PERM_WRITE_ENCRYPT`). Pairing and bonding use `CONFIG_BT_SMP`, with up to 4 bonds stored in flash                |
+| SERS-03 / SERS-07: safe without the phone | The session state machine and safety limits run locally. A disconnect never increases compression or restarts a session                                                                  |
+| SERS-04: authentic firmware               | MCUboot checks a SHA-256 hash and an ECDSA-P256 signature, using **our own key** (`calfwrap_signing_key.pem`, git-ignored)                                                       |
+| SERS-06: restricted data                  | MDS only releases Memfault data over an encrypted link (security level ≥ 2)                                                                                                             |
+| Physical safety                           | 45 mmHg firmware ceiling, 20-min session limit, 8 s maximum pump run time, DRV8833 nFAULT handling, safe state (pump off, valve venting) at boot, mechanical relief valve at about 1 psi |
 
 **Open items:**
+
 - The SMP update service is open (`CONFIG_MCUMGR_TRANSPORT_BT_PERM_RW`), because iOS couldn't reach it with encryption required. The signature check still blocks bad images.
 - SERS-05 (updates only when vented) isn't enforced yet.
 - Session Data notifications aren't encryption-gated.
@@ -614,20 +615,21 @@ flowchart LR
 
 **XIAO memory map (1 MB internal flash):**
 
-| Address | Size | Contents |
-|---|---|---|
-| `0x00000` | 4 KB | MBR (part of the UF2 bootloader) |
-| `0x01000` | 20 KB | MCUboot (~16.5 KB) |
-| `0x06000` | 460 KB | Slot 0: running image |
-| `0x79000` | 460 KB | Slot 1: OTA download |
-| `0xEC000` | 32 KB | Settings (BLE bonds) |
-| `0xF4000` | 48 KB | Adafruit UF2 bootloader (never touched) |
+| Address     | Size   | Contents                                |
+| ----------- | ------ | --------------------------------------- |
+| `0x00000` | 4 KB   | MBR (part of the UF2 bootloader)        |
+| `0x01000` | 20 KB  | MCUboot (~16.5 KB)                      |
+| `0x06000` | 460 KB | Slot 0: running image                   |
+| `0x79000` | 460 KB | Slot 1: OTA download                    |
+| `0xEC000` | 32 KB  | Settings (BLE bonds)                    |
+| `0xF4000` | 48 KB  | Adafruit UF2 bootloader (never touched) |
 
 **DK:** MCUboot 64 KB and slot 0 (928 KB) in internal flash. Slot 1 (928 KB) is on the external 8 MB mx25r64 SPI flash.
 
 **Boot chain (XIAO):** UF2 bootloader → MCUboot → app. The first flash is `usb-upgrade.uf2` (MCUboot plus the signed app).
 
 **OTA flow:**
+
 1. Build a signed `dfu_application.zip`.
 2. Device Manager uploads it over SMP into slot 1, while the old app keeps running.
 3. The image is marked "test", and the board resets.
@@ -635,6 +637,7 @@ flowchart LR
 5. The new app confirms itself after Bluetooth starts.
 
 **Failsafes:**
+
 - Wrong key or unsigned image → rejected.
 - Corrupted download → hash fails, image rejected.
 - Interrupted upload → never marked "test".
@@ -645,18 +648,19 @@ flowchart LR
 ### 4. Closed-loop AI development
 
 PPG sensor driver (SparkFun SEN-15219) loop: **write → build → flash → measure → commit or revert.** Verification used real instruments:
+
 - Saleae (I2C decode)
 - PPK2 (current)
 - Serial logs
 - ztest in QEMU
 
-| Req | Result |
-|---|---|
-| REQ-PPG-01: app mode ≤ 1.5 s | 256 ms |
-| REQ-PPG-02: no I2C errors in 60 s | 4,490 reads, 0 errors |
-| REQ-PPG-03: valid BPM ≤ 10 s | 6.9 s, 57–60 BPM (watch: 58–60) |
-| REQ-PPG-04: no finger → no BPM | Pass |
-| REQ-PPG-05: configurable poll period | 40.06 ms mean |
+| Req                                  | Result                            |
+| ------------------------------------ | --------------------------------- |
+| REQ-PPG-01: app mode ≤ 1.5 s        | 256 ms                            |
+| REQ-PPG-02: no I2C errors in 60 s    | 4,490 reads, 0 errors             |
+| REQ-PPG-03: valid BPM ≤ 10 s        | 6.9 s, 57–60 BPM (watch: 58–60) |
+| REQ-PPG-04: no finger → no BPM      | Pass                              |
+| REQ-PPG-05: configurable poll period | 40.06 ms mean                     |
 
 - **Low-power feature:** duty-cycled measurement windows, with before/after current measured on the PPK2.
 - **Failures fixed during the loop:** 1.8 V I/O on the DK, sensor rail dropping below 1.7 V with the PPK2 in series, the DK dropping off USB, and corrupted PPK2 data.
@@ -675,17 +679,108 @@ PPG sensor driver (SparkFun SEN-15219) loop: **write → build → flash → mea
 
 ### 6. Data collection and transmission
 
-| Data | How often | Path | Why |
-|---|---|---|---|
-| Pressure, pulse, state, cycle, flags | 1 Hz | BLE notify to phone | Live session view |
-| Pulse (PPG) | 30 s window, at least every 60 s | BLE + Memfault metric | Body response; duty-cycled to save power |
-| Heartbeat metrics | Every 15 min | MDS → phone → HTTPS → nRF Cloud | Device health, battery, usage |
-| Session metrics | End of each session | Same | Therapy record per session |
-| Trace events, coredumps, reboot reasons | When they happen | Same | Safety and debugging |
+| Data                                    | How often                        | Path                               | Why                                      |
+| --------------------------------------- | -------------------------------- | ---------------------------------- | ---------------------------------------- |
+| Pressure, pulse, state, cycle, flags    | 1 Hz                             | BLE notify to phone                | Live session view                        |
+| Pulse (PPG)                             | 30 s window, at least every 60 s | BLE + Memfault metric              | Body response; duty-cycled to save power |
+| Heartbeat metrics                       | Every 15 min                     | MDS → phone → HTTPS → nRF Cloud | Device health, battery, usage            |
+| Session metrics                         | End of each session              | Same                               | Therapy record per session               |
+| Trace events, coredumps, reboot reasons | When they happen                 | Same                               | Safety and debugging                     |
 
 Data is buffered on the device (4 KB of event storage) until a paired phone connects.
 
 **Simulated for now:**
+
 - Session pressure: the MPRLS driver works, but its readings aren't used in the control loop yet.
 - Battery SoC: the DK runs on USB power.
 
+## **Final Report**
+
+**SRS Validation:**
+
+* Based on your quantified system performance, comment on how you achieved or fell short of your expected software requirements.
+* Validate at least three software requirements, showing how you tested and your proof of work (videos, images, logic analyzer/oscilloscope captures, etc.).
+
+| ID     | Description                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SRS-01 | Partially met. The system attempts to periodically use measurements from the PPG to determine the level of compression, however since obtaining accurate measurements from the sensor proved to be challenging, the system runs mostly on a default mode, to which we added the option for the user to customize their sessions (time compressing, frequency) according to their preferences as well. |
+| SRS-02 | Achieved. We were able to measure the pressure within our compression wrap at all times and added safety limits to it.                                                                                                                                                                                                                                                                                |
+| SRS-03 | The system shall reassess sensor measurements after compressing and return to only monitoring if there is no longer activation needed.                                                                                                                                                                                                                                                                |
+| SRS-04 | Met. Sensor data and wrap status are updated and controlled through a dashboard using BLE communication.                                                                                                                                                                                                                                                                                              |
+| SRS-05 | The system shall generate an alert if there are abnormal measurements after a specified number of compression attempts or if there is a hardware fault.                                                                                                                                                                                                                                               |
+
+SRS-02 Serial terminal of cycle timing while maintaining pressure under 30 mmHG
+
+![1797135653508](/image/README/1797135653508.png)![]()
+
+SRS05- Serial terminal alerts of PPG errors, and system refusing to start if pressure sensor is disconnected (safety concerns)
+
+![]()![1797135670614](/image/README/1797135670614.png)
+
+
+**HRS Validation**
+
+* Based on your quantified system performance, comment on how you achieved or fell short of your expected hardware requirements.
+* Validate at least three hardware requirements, showing how you tested and your proof of work (videos, images, logic analyzer/oscilloscope captures, etc.).
+
+| ID     | Description                                                                                                                                                                                                              |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| HRS-01 | Partially met. Pressure sensor works well, while PPG is capable of recording readings but not constantly or at a high precision.                                                                                         |
+| HRS-02 | Met.                                                                                                                                                                                                                     |
+| HRS-03 | Done.                                                                                                                                                                                                                    |
+| HRS-04 | Met. BLE communication to a laptop dashboard established with real time updates.                                                                                                                                         |
+| HRS-05 | Met.                                                                                                                                                                                                                     |
+| HRS-06 | NA. We changed our design to 2 Li-ion batteries, one powering the xiao and all its directly peripherals. While another was connected into a boost converter (5V going into the motor driver) which powered the air pump. |
+
+HRS-02- Video of pressure sensor readings as calf wrap inflates/deflates: [https://drive.google.com/file/d/1pWTyKy1ejnqfGtMmDPkZKJ0-7ROa6ex0/view?usp=sharing](https://drive.google.com/file/d/1pWTyKy1ejnqfGtMmDPkZKJ0-7ROa6ex0/view?usp=sharing)
+
+HRS-05 Mechanical relief valve and solenoid connected to the tubing system to let air out
+
+![1797135692308](/image/README/1797135692308.png)
+
+HRS-06 Image of batteries powering boost converter-> motor driver, and Xiao: 
+
+![1797135707203](/image/README/1797135707203.png)
+
+* **What parts of your project would you consider a success? Why?**
+
+The mechanical system and control proved to work out pretty well. We were able to buy a pharmacy pressure wrap and use an air pump to inflate it. The pump directly connected to the pressure sensor and  a solenoid, allowing us to deflate the compression as needed and keep track of our internal pressure at all times. The wireless communication via BLE and over the air updates also worked well. W e used BLE for  giving us real time status on our system and streaming sensor data, as well as allowing us to determine default and personalized settings, initiating and ending compression cycles through an interactive dashboard.
+
+* **What parts of your project didn’t go well? Why?**
+
+High voltage from the driver feedback into the xiao elevating sensors and actuators power rail.
+
+PPG sensor not able to constantly detect heart rate, especially on the calf region. They are designed for only fingertips and already struggle there, especially in bright environments and cold hands for example.
+
+*  **If you had to do it again, how might you change your development approach given the finite time and money resources?**
+
+* **Would you change your system design after this development cycle?** 
+
+Using BLE as our wireless communication system was probably the right choice for us. Our device didn’t require very long range reach, and thinking of scaling the product we would need many nodes sending and receiving data from their dashboard. But introducing features to recognize other devices, for example a family feature for example and having separate devices recognize and communicate with each other could be interesting as long as they were secure links and didn't interfere with the actual compression cycles. One of our main differentiators was also to design a portable product, so having an efficient communication system that allowed our batteries to last longer was also important.
+
+For our sensors, we would definitely consider other models of PPG sensors, or other sensors to detect heart rate and blood flow accurately. Talking to one of the judges who mentioned to be working on a similar startup, he mentioned their system kept their heart rate sensor on fingertips and simply considered the delay taken for the blood to reach the calf region, since taking measurements on the leg proved challenging. So we would also more likely have to maintain a similar approach in order to increase sensor readings reliability.
+
+We mostly tested our wrap on arms, which was easier to pass across different people and allowed our ppg sensor to stay close to people's fingertips, looking for measurements. In an actual commercialized version, we would require longer wraps , more adapted to the calves and would conduct more testing on synchronizing prototypes and/or allowing them to accept distinct personalizations.
+
+In addition to these questions, include evidence of your product working.
+
+* **Images of your final product hardware implementation**
+
+![1797135741141](/image/README/1797135741141.png)
+
+ A <=5 minute video demonstrating:
+
+* A brief introduction to your product
+* Your product’s hardware is operating as designed (sensors collect data, actuators perform operations, algorithms manipulate data, etc.)
+* Memfault and/or AWS IoT integration features for device management and data collection
+* And… anything else you think is critical!
+
+[drive.google.com/file/d/1uzlygC8HGmeWPAApra0Hs5E2tPATKyle/view?usp=sharing](https://drive.google.com/file/d/1uzlygC8HGmeWPAApra0Hs5E2tPATKyle/view?usp=sharing)
+
+Ensure your source code for all firmware and software is uploaded into this repository.
+
+AI Disclosure: How did you leverage AI throughout this project?
+
+We used AI mostly to help us while writing and testing different features, collecting instant data on their performance, as well as debugging, especially the wireless mechanism.
+
+**
