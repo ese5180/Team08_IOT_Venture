@@ -705,18 +705,25 @@ Data is buffered on the device (4 KB of event storage) until a paired phone conn
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | SRS-01 | Partially met. The system attempts to periodically use measurements from the PPG to determine the level of compression, however since obtaining accurate measurements from the sensor proved to be challenging, the system runs mostly on a default mode, to which we added the option for the user to customize their sessions (time compressing, frequency) according to their preferences as well. |
 | SRS-02 | Achieved. We were able to measure the pressure within our compression wrap at all times and added safety limits to it.                                                                                                                                                                                                                                                                                |
-| SRS-03 | The system shall reassess sensor measurements after compressing and return to only monitoring if there is no longer activation needed.                                                                                                                                                                                                                                                                |
+| SRS-03 | Met. Full sessions on hardware confirmed the system re-reads cuff pressure after each compression and returns to idle monitoring when the session ends.                                                                                                                                                                                                                                               |
 | SRS-04 | Met. Sensor data and wrap status are updated and controlled through a dashboard using BLE communication.                                                                                                                                                                                                                                                                                              |
-| SRS-05 | The system shall generate an alert if there are abnormal measurements after a specified number of compression attempts or if there is a hardware fault.                                                                                                                                                                                                                                               |
+| SRS-05 | Met, pressure sensor error,  motor power loss, and ppg each produced an alert in the log.                                                                                                                                                                                                                                                                                                          |
 
 SRS-02 Serial terminal of cycle timing while maintaining pressure under 30 mmHG
 
 ![1797135653508](/image/README/1797135653508.png)![]()
 
+SRS04- Wireless dashboard displaying calf wrap info
+
+![1797137452604](image/README/1797137452604.png)
+
+
+
+
+
 SRS05- Serial terminal alerts of PPG errors, and system refusing to start if pressure sensor is disconnected (safety concerns)
 
 ![]()![1797135670614](/image/README/1797135670614.png)
-
 
 **HRS Validation**
 
@@ -738,7 +745,7 @@ HRS-05 Mechanical relief valve and solenoid connected to the tubing system to le
 
 ![1797135692308](/image/README/1797135692308.png)
 
-HRS-06 Image of batteries powering boost converter-> motor driver, and Xiao: 
+HRS-06 Image of batteries powering boost converter-> motor driver, and Xiao:
 
 ![1797135707203](/image/README/1797135707203.png)
 
@@ -752,9 +759,8 @@ High voltage from the driver feedback into the xiao elevating sensors and actuat
 
 PPG sensor not able to constantly detect heart rate, especially on the calf region. They are designed for only fingertips and already struggle there, especially in bright environments and cold hands for example.
 
-*  **If you had to do it again, how might you change your development approach given the finite time and money resources?**
-
-* **Would you change your system design after this development cycle?** 
+* **If you had to do it again, how might you change your development approach given the finite time and money resources?**
+* **Would you change your system design after this development cycle?**
 
 Using BLE as our wireless communication system was probably the right choice for us. Our device didn’t require very long range reach, and thinking of scaling the product we would need many nodes sending and receiving data from their dashboard. But introducing features to recognize other devices, for example a family feature for example and having separate devices recognize and communicate with each other could be interesting as long as they were secure links and didn't interfere with the actual compression cycles. One of our main differentiators was also to design a portable product, so having an efficient communication system that allowed our batteries to last longer was also important.
 
